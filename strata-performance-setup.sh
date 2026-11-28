@@ -158,7 +158,7 @@ STRATA_UPDATE_AVAILABLE=false STRATA_UPDATE_SUMMARY="" STRATA_UPDATE_CACHE_FILE=
 UNIT_FILES_CACHE=""
 declare -A PKG_AVAIL_CACHE PKG_INST_CACHE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.9.10"
+SCRIPT_VERSION="1.10.0"
 PLUGIN_BASE_URL="${STRATA_PLUGIN_BASE_URL:-https://raw.githubusercontent.com/bramvanoploo/strata-performance-setup/main}"
 if [[ -n "${STRATA_PLUGIN_CACHE_DIR:-}" ]]; then
   PLUGIN_CACHE_DIR="$STRATA_PLUGIN_CACHE_DIR"
@@ -176,6 +176,7 @@ declare -A HOST_PLUGIN_NAMES=([strata]="Strata")
 declare -A HOST_PLUGIN_DESCS=([strata]="Install, update, launch, and benchmark Strata LLM server")
 declare -A HOST_PLUGIN_CAPS=([strata]="install,service,updates,bench,stats")
 declare -A HOST_PLUGIN_URLS=([strata]="https://github.com/Niko1221/Strata")
+declare -A HOST_PLUGIN_FORKS=()
 declare -A HOST_UPDATE_AVAIL=() HOST_UPDATE_LATEST=() HOST_INSTALL_SOURCE=()
 SERVER_UPDATE_POLLER_PID=""
 declare -A TWEAK_REGISTERED=() STEP_TIER=() STEP_OS=() STEP_LAPTOP_REC=() STEP_VM_SUPPORTED=() STEP_EXP_NON_ARCH=() STEP_WSL_SUPPORTED=()
@@ -3168,7 +3169,7 @@ discover_host_plugins() {
 }
 
 register_host_plugin() {
-  local id="" name="" desc="" plat="all" caps="install,service,updates,bench,stats" url=""
+  local id="" name="" desc="" plat="all" caps="install,service,updates,bench,stats" url="" fork=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --id) id="$2"; shift 2 ;;
@@ -3177,6 +3178,9 @@ register_host_plugin() {
       --platforms) plat="$2"; shift 2 ;;
       --caps) caps="$2"; shift 2 ;;
       --url|--homepage) url="$2"; shift 2 ;;
+      --fork) fork="$2"; shift 2 ;;
+      --strata-fork) fork="strata"; shift ;;
+      --llamacpp-fork) fork="llamacpp"; shift ;;
       *) shift ;;
     esac
   done
@@ -3189,6 +3193,7 @@ register_host_plugin() {
   [[ -n "$desc" ]] && HOST_PLUGIN_DESCS[$id]="$desc"
   HOST_PLUGIN_CAPS[$id]="$caps"
   [[ -n "$url" ]] && HOST_PLUGIN_URLS[$id]="$url"
+  [[ -n "$fork" ]] && HOST_PLUGIN_FORKS[$id]="$fork"
 }
 
 register_tweak() {
@@ -5719,8 +5724,14 @@ format_server_row() {
   if [[ -n "$purl" ]]; then
     linked_label=$'\033]8;;'"${purl}"$'\033\\'"${raw_label}"$'\033]8;;\033\\'
   fi
-  local label_txt ptr row_num svc_col upd_cell
+  local label_txt ptr row_num fork_sym fork_col svc_col upd_cell
   label_txt="${linked_label}${pad_str}"
+  fork_sym="${C_DIM}-${C_RESET}"
+  case "${HOST_PLUGIN_FORKS[$pid]:-}" in
+    strata)   fork_sym="${C_MAGENTA}[S]${C_RESET}" ;;
+    llamacpp) fork_sym="${C_CYAN}[L]${C_RESET}" ;;
+  esac
+  fork_col="$(_pad_ansi_col "$fork_sym" 4)"
   svc_col="$(_pad_ansi_col "$svc_txt" 18)"
   if [[ "$has_upd" == true ]]; then
     upd_cell="$(_pad_ansi_col "${C_BGREEN}↑${C_RESET}" 7)"
@@ -5740,8 +5751,8 @@ format_server_row() {
     ptr=" "
     row_num="$(printf "%2d" "$num")"
   fi
-  printf "%b %b  | %b | %s | %b | %b | %b | %b | %b | %b" \
-    "$ptr" "$row_num" "$badge" "$label_txt" "$svc_col" \
+  printf "%b %b  | %b | %s | %b | %b | %b | %b | %b | %b | %b" \
+    "$ptr" "$row_num" "$badge" "$label_txt" "$fork_col" "$svc_col" \
     "$(_server_cap_cell "$caps" "install" 7)" \
     "$(_server_cap_cell "$caps" "service" 7)" \
     "$upd_cell" \
@@ -5792,8 +5803,8 @@ show_inference_servers_page() {
     fi
     echo -e "${C_BOLD}Inference Servers (Applicable to this machine):${C_RESET}"
     echo ""
-    printf "  ${C_BOLD}%-3s | %-15s | %-18s | %-18s | %-7s | %-7s | %-7s | %-9s | %-5s${C_RESET}\n" "#" "Status" "Inference Server" "Service" "Install" "Service" "Updates" "Benchmark" "Stats"
-    printf "  %s\n" "----+-----------------+--------------------+--------------------+---------+---------+---------+-----------+------"
+    printf "  ${C_BOLD}%-3s | %-15s | %-18s | %-4s | %-18s | %-7s | %-7s | %-7s | %-9s | %-5s${C_RESET}\n" "#" "Status" "Inference Server" "Fork" "Service" "Install" "Service" "Updates" "Benchmark" "Stats"
+    printf "  %s\n" "----+-----------------+--------------------+------+--------------------+---------+---------+---------+-----------+------"
     local i is_sel
     for (( i = 0; i < total; i++ )); do
       is_sel=false
@@ -5808,6 +5819,10 @@ show_inference_servers_page() {
       (( ${#upd_plain} > max_footer_w )) && max_footer_w=${#upd_plain}
       footer_extra=1
     fi
+    echo -e "  ${C_MAGENTA}[S]${C_RESET} ${C_DIM}Strata fork${C_RESET}   ${C_CYAN}[L]${C_RESET} ${C_DIM}llama.cpp fork${C_RESET}"
+    local leg_plain="  [S] Strata fork   [L] llama.cpp fork"
+    (( ${#leg_plain} > max_footer_w )) && max_footer_w=${#leg_plain}
+    footer_extra=$(( footer_extra + 1 ))
     local help_plain="  Use [↑↓] + Enter, or [1-${total}] to open, click name for homepage, [b / Esc / 0] Back to Index, [q] Quit"
     echo -e "  ${C_DIM}Use [↑↓] + Enter, or [1-${total}] to open, click name for homepage, [b / Esc / 0] Back to Index, [q] Quit${C_RESET}"
     (( ${#help_plain} > max_footer_w )) && max_footer_w=${#help_plain}

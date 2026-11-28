@@ -1,6 +1,6 @@
 # Supported Inference Servers
 
-> **Note:** The modular plugin system and all non-Strata inference server plugins are **experimental**. Only servers compatible with your detected OS and hardware are shown in the wizard's `[SERVERS]` (**Inference Servers**) menu and `--list-plugins`.
+> **Note:** The modular plugin system and all non-Strata inference server plugins are **experimental**. Only servers compatible with your detected OS and hardware are shown in the wizard's `[SERVERS]` (**Inference Servers**) menu and `--list-plugins`. In the `[SERVERS]` table's `Fork` column, Strata forks (`adamant`, `basalt`, `maya`, `polystrata`) are marked with `[S]` (`[S] Strata fork`) and `llama.cpp` forks (`ik-llamacpp`) are marked with `[L]` (`[L] llama.cpp fork`).
 
 ## Inference Server Matrix
 
@@ -15,6 +15,7 @@
 | `lemonade` | **Lemonade** | Experimental | Linux | ✓ | ✓ | ✓ | ✓ | ✓ | AMD Ryzen AI NPU/iGPU server, release check, OpenAI bench & live stats |
 | `llamacpp` | **llama.cpp** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | `brew` / distro / AUR (`llama-server`), `llamacpp.service`, `llama-bench` & OpenAI bench, Docker detection |
 | `localai` | **LocalAI** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | Official installer / `brew`, `localai.service`, `/readyz` live stats, OpenAI bench, Docker detection |
+| `maya` | **Project Maya** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | Multi-GPU/NVMe-streaming Strata fork, release check, OpenAI bench & live stats |
 | `mlx-lm` | **MLX LM** | Experimental | macOS (Apple Silicon) | ✓ | ✓ | ✓ | ✓ | ✓ | Isolated `uv`/`pip` venv, `mlx-lm.service` (`launchd`), `mlx_lm.benchmark` & OpenAI bench |
 | `ollama` | **Ollama** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | Official installer / `brew`, `ollama.service`, `/api/ps` live stats, OpenAI `/v1/` bench, Docker detection |
 | `openvino` | **OpenVINO** | Experimental | Linux | ✓ | ✓ | ✓ | ✓ | ✓ | OpenVINO Model Server (Intel NPU/GPU/CPU), release check, OpenAI bench & live stats |
@@ -30,7 +31,7 @@
 - **`adamant`**, **`basalt`**, and **`tensorrt-llm`** (`linux-nvidia`) are only shown on **Linux with a detected NVIDIA GPU**.
 - **`tabbyapi`** (`linux-gpu`) is only shown on **Linux with a detected NVIDIA, AMD, or Intel GPU**.
 - **`ktransformers`**, **`lemonade`**, **`openvino`**, **`sglang`**, and **`vllm`** (`linux`) are only shown on **Linux** (and emit hardware warnings on the Inference Servers page when the target GPU/NPU is absent).
-- **`strata`**, **`exo`**, **`ik-llamacpp`**, **`llamacpp`**, **`localai`**, **`ollama`**, and **`polystrata`** (`all`) are shown on both **Linux and macOS**.
+- **`strata`**, **`exo`**, **`ik-llamacpp`**, **`llamacpp`**, **`localai`**, **`maya`**, **`ollama`**, and **`polystrata`** (`all`) are shown on both **Linux and macOS**.
 
 ## Docker-Backed Servers
 

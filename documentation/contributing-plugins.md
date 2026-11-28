@@ -2,7 +2,7 @@
 
 `strata-performance-setup.sh` uses a modular, lazy-loaded plugin architecture with two plugin categories:
 
-1. **LLM Host Plugins (`plugins/hosts/<id>.sh`)** — Install, update, manage services, and benchmark LLM inference servers (17 built-in, including `strata.sh`, `ollama.sh`, `llamacpp.sh`, `vllm.sh`, `sglang.sh`, `mlx-lm.sh`, and more). Loaded on demand when selected from the `[SERVERS]` page or passed via `--plugin <id>`, and filtered by detected OS/hardware via `# PLUGIN_PLATFORMS`.
+1. **LLM Host Plugins (`plugins/hosts/<id>.sh`)** — Install, update, manage services, and benchmark LLM inference servers (such as `strata.sh`, `ollama.sh`, `llamacpp.sh`, `vllm.sh`, `sglang.sh`, `mlx-lm.sh`, and more). Loaded on demand when selected from the `[SERVERS]` page or passed via `--plugin <id>`, and filtered by detected OS/hardware via `# PLUGIN_PLATFORMS`.
 2. **Performance Tweak Packs (`plugins/tweaks/<pack>.sh`)** — Host/hardware optimization steps grouped by platform/vendor (`linux-core.sh`, `linux-laptop.sh`, `nvidia.sh`, `amd.sh`, `intel.sh`, `jetson.sh`, `accelerators.sh`, `wsl2.sh`, `macos.sh`, `common.sh`). Loaded automatically based on detected OS and hardware.
 
 ---
@@ -47,6 +47,7 @@ plugins/
      --description "Install, update, manage service, and benchmark Ollama LLM server" \
      --platforms "all"
    ```
+   Pass `--strata-fork` (or `--fork "strata"`) if the server is a Strata fork to display `[S]`, or `--llamacpp-fork` (or `--fork "llamacpp"`) if it is a `llama.cpp` fork to display `[L]` in the `[SERVERS]` table.
 4. Optionally source `plugins/hosts/_common.sh` for shared helpers (`_host_find_bin`, `_host_find_docker`, `_host_github_latest_tag`, `_host_venv_install_or_upgrade`, `_host_manage_service_action`, `_host_openai_bench`, `_host_format_menu_row`).
 5. Implement the required hooks:
    - `<id>_init()` — Called once after sourcing; detect binary/container/version or start pollers.
@@ -71,6 +72,7 @@ plugins/
 | `lemonade` | Lemonade | `linux` | Install/service, release check, live stats, OpenAI bench (AMD Ryzen AI NPU/iGPU) |
 | `llamacpp` | llama.cpp | `all` | `brew`/distro/AUR, `llama-server` service, release check, `llama-bench`/OpenAI bench |
 | `localai` | LocalAI | `all` | Installer/`brew`, `localai.service`, release check, `/readyz` stats, OpenAI bench |
+| `maya` | Project Maya | `all` | Install/service, release check, live stats, OpenAI bench (Strata fork) |
 | `mlx-lm` | MLX LM | `macos-arm64` | `uv`/`pip` venv, `mlx-lm` `launchd` service, release check, `mlx_lm.benchmark`/OpenAI bench |
 | `ollama` | Ollama | `all` | Installer/`brew`, `ollama.service`, release check, `/api/ps` stats, OpenAI bench |
 | `openvino` | OpenVINO | `linux` | Install/service, release check, live stats, OpenAI bench (Intel NPU/GPU/CPU) |
