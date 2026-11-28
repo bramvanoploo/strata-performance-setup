@@ -843,9 +843,20 @@ EOF
     HOST_PLUGIN_URLS=([testhost]="https://example.com/testhost")
     link_row="$(format_server_row 0 false)"
     assert_contains "$link_row" $'\033]8;;https://example.com/testhost\033\\TestHost\033]8;;\033\\' "format_server_row wraps server name in OSC 8 hyperlink"
+    assert_not_contains "$link_row" "[S]" "format_server_row omits [S] for non-fork servers"
+
+    HOST_PLUGIN_FORKS=([testhost]="strata")
+    fork_row="$(format_server_row 0 false)"
+    assert_contains "$fork_row" "[S]" "format_server_row marks Strata forks with [S]"
+    assert_contains "$srv_out" "Strata fork" "show_inference_servers_page displays Strata fork legend"
+
+    HOST_PLUGIN_FORKS=([testhost]="llamacpp")
+    lfork_row="$(format_server_row 0 false)"
+    assert_contains "$lfork_row" "[L]" "format_server_row marks llama.cpp forks with [L]"
+    assert_contains "$srv_out" "llama.cpp fork" "show_inference_servers_page displays llama.cpp fork legend"
   )
 
-  # 17. PolyStrata, Basalt, and Adamant host plugins
+  # 17. PolyStrata, Basalt, Adamant, and Project Maya host plugins
   (
     IS_MACOS=false HAS_NVIDIA=true HAS_AMD=false HAS_INTEL_GPU=false
     AVAILABLE_HOST_PLUGINS=()
@@ -853,6 +864,7 @@ EOF
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "polystrata" "Linux with NVIDIA shows polystrata host plugin"
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "basalt" "Linux with NVIDIA shows basalt host plugin"
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "adamant" "Linux with NVIDIA shows adamant host plugin"
+    assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "maya" "Linux with NVIDIA shows maya host plugin"
   )
 )
 

@@ -13,7 +13,8 @@ register_host_plugin \
   --description "Install, update, manage service, and benchmark Adamant (NVIDIA Ada/Ampere Basalt/Strata fork)" \
   --platforms "linux-nvidia" \
   --caps "install,service,bench,stats" \
-  --url "https://github.com/nixcat-dev/adamant"
+  --url "https://github.com/nixcat-dev/adamant" \
+  --strata-fork
 
 ADAMANT_BIN=""
 ADAMANT_VERSION=""

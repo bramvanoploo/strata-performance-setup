@@ -12,7 +12,8 @@ register_host_plugin \
   --name "Basalt" \
   --description "Install, update, manage service, and benchmark Basalt (NVIDIA Blackwell Strata fork)" \
   --platforms "linux-nvidia" \
-  --url "https://github.com/jesdga95/basalt"
+  --url "https://github.com/jesdga95/basalt" \
+  --strata-fork
 
 BASALT_BIN=""
 BASALT_VERSION=""

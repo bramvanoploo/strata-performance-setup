@@ -12,7 +12,8 @@ register_host_plugin \
   --name "PolyStrata" \
   --description "Install, update, manage service, and benchmark PolyStrata (Strata fork, multi-engine)" \
   --platforms "all" \
-  --url "https://github.com/simplexai-labs/PolyStrata"
+  --url "https://github.com/simplexai-labs/PolyStrata" \
+  --strata-fork
 
 POLYSTRATA_BIN=""
 POLYSTRATA_VERSION=""
