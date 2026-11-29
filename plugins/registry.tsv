@@ -1,5 +1,6 @@
 hosts	adamant	Adamant	Install, update, manage service, and benchmark Adamant (NVIDIA Ada/Ampere Basalt/Strata fork)	plugins/hosts/adamant.sh	8ec6afcf8fd2c754eda4306ea3fc7cde0ddfd02afbdac5ee6b8b48310297c892	linux-nvidia
 hosts	basalt	Basalt	Install, update, manage service, and benchmark Basalt (NVIDIA Blackwell Strata fork)	plugins/hosts/basalt.sh	eedbdd587152d0bff20a0b57cab810bfd489d13a1550a4ed8a24efdd35f8aba3	linux-nvidia
+hosts	bigmoeonedge	BigMoeOnEdge	Install, update, manage service, and benchmark BigMoeOnEdge (Strata fork, MoE streaming)	plugins/hosts/bigmoeonedge.sh	52a7e30fbda40f746b2d3ad360012c4ac61597292aac045498008116b8f58bd7	all
 hosts	_common	_common		plugins/hosts/_common.sh	f2bc973733ac1ae9f91af182b2b4a6aa9b10f5cd4ed0d261b3d2f33f10c05dfc	all
 hosts	exo	exo	Install, update, manage service, and benchmark exo distributed cluster server	plugins/hosts/exo.sh	6f9ebc8f3c06190b2adebe78b4ecb8e28f0acfaa30692c381e4a1389af9fb542	all
 hosts	ik-llamacpp	ik_llama.cpp	Install, update, manage service, and benchmark ik_llama.cpp (CPU/hybrid MoE)	plugins/hosts/ik-llamacpp.sh	ff7d2591d70f268a9146d577592e91c1ba12efe02b5357f77e8bbaccc3c7b4ce	all

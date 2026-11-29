@@ -865,6 +865,19 @@ EOF
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "basalt" "Linux with NVIDIA shows basalt host plugin"
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "adamant" "Linux with NVIDIA shows adamant host plugin"
     assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "maya" "Linux with NVIDIA shows maya host plugin"
+    assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "bigmoeonedge" "Linux with NVIDIA shows bigmoeonedge host plugin"
+  )
+  (
+    IS_MACOS=false HAS_NVIDIA=false HAS_AMD=false HAS_INTEL_GPU=false
+    AVAILABLE_HOST_PLUGINS=()
+    discover_host_plugins
+    assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "bigmoeonedge" "Linux without GPU shows bigmoeonedge host plugin"
+  )
+  (
+    IS_MACOS=true IS_APPLE_SILICON=true HAS_NVIDIA=false HAS_AMD=false HAS_INTEL_GPU=false
+    AVAILABLE_HOST_PLUGINS=()
+    discover_host_plugins
+    assert_contains "${AVAILABLE_HOST_PLUGINS[*]}" "bigmoeonedge" "macOS shows bigmoeonedge host plugin"
   )
 )
 

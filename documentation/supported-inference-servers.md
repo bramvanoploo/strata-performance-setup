@@ -1,6 +1,6 @@
 # Supported Inference Servers
 
-> **Note:** The modular plugin system and all non-Strata inference server plugins are **experimental**. Only servers compatible with your detected OS and hardware are shown in the wizard's `[SERVERS]` (**Inference Servers**) menu and `--list-plugins`. In the `[SERVERS]` table's `Fork` column, Strata forks (`adamant`, `basalt`, `maya`, `polystrata`) are marked with `[S]` (`[S] Strata fork`) and `llama.cpp` forks (`ik-llamacpp`) are marked with `[L]` (`[L] llama.cpp fork`).
+> **Note:** The modular plugin system and all non-Strata inference server plugins are **experimental**. Only servers compatible with your detected OS and hardware are shown in the wizard's `[SERVERS]` (**Inference Servers**) menu and `--list-plugins`. In the `[SERVERS]` table's `Fork` column, Strata forks (`adamant`, `basalt`, `bigmoeonedge`, `maya`, `polystrata`) are marked with `[S]` (`[S] Strata fork`) and `llama.cpp` forks (`ik-llamacpp`) are marked with `[L]` (`[L] llama.cpp fork`).
 
 ## Inference Server Matrix
 
@@ -9,6 +9,7 @@
 | `strata` | **Strata** | Primary | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | Native installer/updater, `systemd`/`launchd`, local AMD HIP builds, `strata bench`, `/metrics` |
 | `adamant` | **Adamant** | Experimental | Linux (NVIDIA) | ✓ | ✓ | — | ✓ | ✓ | NVIDIA Ada/Ampere (`sm_89`/`sm_86`) Basalt/Strata fork, OpenAI bench & live stats |
 | `basalt` | **Basalt** | Experimental | Linux (NVIDIA) | ✓ | ✓ | ✓ | ✓ | ✓ | NVIDIA Blackwell (`sm_120`) Strata fork, release check, OpenAI bench & live stats |
+| `bigmoeonedge` | **BigMoeOnEdge** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | MoE flash-streaming Strata fork (`bmoe-server`), release check, OpenAI bench & live stats |
 | `exo` | **exo** | Experimental | Linux, macOS | ✓ | ✓ | ✓ | ✓ | ✓ | Distributed cluster server, release check, OpenAI bench & live stats |
 | `ik-llamacpp` | **ik_llama.cpp** | Experimental | Linux, macOS | ✓ | ✓ | — | ✓ | ✓ | CPU/hybrid MoE `llama.cpp` fork (`llama-server`), `llama-bench` & OpenAI bench |
 | `ktransformers` | **KTransformers** | Experimental | Linux | ✓ | ✓ | ✓ | ✓ | ✓ | Hybrid CPU/GPU MoE server, `uv`/`pip` venv, release check, OpenAI bench |
@@ -31,7 +32,7 @@
 - **`adamant`**, **`basalt`**, and **`tensorrt-llm`** (`linux-nvidia`) are only shown on **Linux with a detected NVIDIA GPU**.
 - **`tabbyapi`** (`linux-gpu`) is only shown on **Linux with a detected NVIDIA, AMD, or Intel GPU**.
 - **`ktransformers`**, **`lemonade`**, **`openvino`**, **`sglang`**, and **`vllm`** (`linux`) are only shown on **Linux** (and emit hardware warnings on the Inference Servers page when the target GPU/NPU is absent).
-- **`strata`**, **`exo`**, **`ik-llamacpp`**, **`llamacpp`**, **`localai`**, **`maya`**, **`ollama`**, and **`polystrata`** (`all`) are shown on both **Linux and macOS**.
+- **`strata`**, **`bigmoeonedge`**, **`exo`**, **`ik-llamacpp`**, **`llamacpp`**, **`localai`**, **`maya`**, **`ollama`**, and **`polystrata`** (`all`) are shown on both **Linux and macOS**.
 
 ## Docker-Backed Servers
 
