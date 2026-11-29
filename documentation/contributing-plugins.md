@@ -66,6 +66,7 @@ plugins/
 | `strata` | Strata | `all` | Install/build/update, `systemd`/`launchd` service, live stats, `strata bench` |
 | `adamant` | Adamant | `linux-nvidia` | Install/service, live stats, OpenAI bench (NVIDIA Ada/Ampere fork) |
 | `basalt` | Basalt | `linux-nvidia` | Install/service, release check, live stats, OpenAI bench (NVIDIA Blackwell fork) |
+| `bigmoeonedge` | BigMoeOnEdge | `all` | Install/service, release check, live stats, OpenAI bench (MoE streaming Strata fork) |
 | `exo` | exo | `all` | Install/service, release check, live stats, OpenAI bench (distributed cluster) |
 | `ik-llamacpp` | ik_llama.cpp | `all` | Install/service, live stats, `llama-bench`/OpenAI bench (CPU/hybrid MoE) |
 | `ktransformers` | KTransformers | `linux` | `uv`/`pip` venv, service, release check, live stats, OpenAI bench |
