@@ -3,6 +3,7 @@
 # PLUGIN_NAME: Lemonade
 # PLUGIN_DESC: Install, update, manage service, and benchmark AMD Lemonade (Ryzen AI NPU/iGPU)
 # PLUGIN_PLATFORMS: linux
+# PLUGIN_BINS: lemonade-server,venv:lemonade-server
 
 _LEMONADE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_LEMONADE_DIR}/_common.sh" ]] && source "${_LEMONADE_DIR}/_common.sh"

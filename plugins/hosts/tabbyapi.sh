@@ -3,6 +3,7 @@
 # PLUGIN_NAME: TabbyAPI
 # PLUGIN_DESC: Install, update, manage service, and benchmark TabbyAPI (ExLlamaV2/V3)
 # PLUGIN_PLATFORMS: linux-gpu
+# PLUGIN_BINS: venv:python3
 
 _TABBYAPI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_TABBYAPI_DIR}/_common.sh" ]] && source "${_TABBYAPI_DIR}/_common.sh"

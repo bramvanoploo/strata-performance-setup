@@ -158,7 +158,7 @@ STRATA_UPDATE_AVAILABLE=false STRATA_UPDATE_SUMMARY="" STRATA_UPDATE_CACHE_FILE=
 UNIT_FILES_CACHE=""
 declare -A PKG_AVAIL_CACHE PKG_INST_CACHE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.11.0"
+SCRIPT_VERSION="1.11.1"
 PLUGIN_BASE_URL="${STRATA_PLUGIN_BASE_URL:-https://raw.githubusercontent.com/bramvanoploo/strata-performance-setup/main}"
 if [[ -n "${STRATA_PLUGIN_CACHE_DIR:-}" ]]; then
   PLUGIN_CACHE_DIR="$STRATA_PLUGIN_CACHE_DIR"
@@ -177,6 +177,7 @@ declare -A HOST_PLUGIN_DESCS=([strata]="Install, update, launch, and benchmark S
 declare -A HOST_PLUGIN_CAPS=([strata]="install,service,updates,bench,stats")
 declare -A HOST_PLUGIN_URLS=([strata]="https://github.com/Niko1221/Strata")
 declare -A HOST_PLUGIN_FORKS=()
+declare -A HOST_PLUGIN_BINS=()
 declare -A HOST_UPDATE_AVAIL=() HOST_UPDATE_LATEST=() HOST_INSTALL_SOURCE=()
 SERVER_UPDATE_POLLER_PID=""
 declare -A TWEAK_REGISTERED=() STEP_TIER=() STEP_OS=() STEP_LAPTOP_REC=() STEP_VM_SUPPORTED=() STEP_EXP_NON_ARCH=() STEP_WSL_SUPPORTED=()
@@ -3130,7 +3131,7 @@ _host_plugin_supported() {
 }
 
 discover_host_plugins() {
-  local f id name desc plat reg=""
+  local f id name desc plat bins reg=""
   _ensure_registry_file
   if [[ -d "${SCRIPT_DIR}/plugins/hosts" ]]; then
     for f in "${SCRIPT_DIR}/plugins/hosts/"*.sh; do
@@ -3151,12 +3152,16 @@ discover_host_plugins() {
         desc="$(sed -n 's/^# PLUGIN_DESC:[[:space:]]*//p; /^# PLUGIN_DESC:/q' "$f" 2>/dev/null || true)"
         HOST_PLUGIN_DESCS[$id]="${desc:-LLM host plugin}"
       fi
+      if [[ -z "${HOST_PLUGIN_BINS[$id]:-}" ]]; then
+        bins="$(sed -n 's/^# PLUGIN_BINS:[[:space:]]*//p; /^# PLUGIN_BINS:/q' "$f" 2>/dev/null || true)"
+        if [[ -n "$bins" ]]; then HOST_PLUGIN_BINS[$id]="$bins"; fi
+      fi
     done
   fi
   reg="$(_registry_file || true)"
   if [[ -n "$reg" && -f "$reg" ]]; then
-    local pid pname pdesc pplat
-    while IFS=$'\037' read -r pid pname pdesc pplat; do
+    local pid pname pdesc pplat pbins
+    while IFS=$'\037' read -r pid pname pdesc pplat pbins; do
       _valid_plugin_id "$pid" || continue
       _host_plugin_supported "${pplat:-all}" || continue
       if ! _array_contains_val "$pid" "${AVAILABLE_HOST_PLUGINS[@]}"; then
@@ -3164,8 +3169,44 @@ discover_host_plugins() {
       fi
       [[ -n "$pname" ]] && HOST_PLUGIN_NAMES[$pid]="$pname"
       [[ -n "$pdesc" ]] && HOST_PLUGIN_DESCS[$pid]="$pdesc"
-    done < <(awk -F'\t' '$1=="hosts" && $2!="" && $2!~/^_/ {print $2 "\037" $3 "\037" $4 "\037" $7}' "$reg")
+      if [[ -n "$pbins" && -z "${HOST_PLUGIN_BINS[$pid]:-}" ]]; then HOST_PLUGIN_BINS[$pid]="$pbins"; fi
+    done < <(awk -F'\t' '$1=="hosts" && $2!="" && $2!~/^_/ {print $2 "\037" $3 "\037" $4 "\037" $7 "\037" $8}' "$reg")
   fi
+}
+
+_host_plugin_installed_fast() {
+  local pid="$1" bins="${HOST_PLUGIN_BINS[$1]:-}"
+  [[ -n "$bins" ]] || return 0
+  [[ "$bins" == "none" ]] && return 1
+  local home="${TARGET_HOME:-$HOME}" tok bname p
+  local -a _toks=()
+  IFS=',' read -ra _toks <<< "$bins"
+  for tok in "${_toks[@]}"; do
+    tok="${tok#"${tok%%[![:space:]]*}"}"
+    tok="${tok%"${tok##*[![:space:]]}"}"
+    [[ -n "$tok" ]] || continue
+    if [[ "$tok" == venv:* ]]; then
+      bname="${tok#venv:}"
+      [[ -x "${home}/.local/share/strata-hosts/${pid}/venv/bin/${bname}" ]] && return 0
+    elif [[ "$tok" == py:* ]]; then
+      bname="${tok#py:}"
+      if command -v python3 >/dev/null 2>&1 && python3 -c "import ${bname//-/_}" >/dev/null 2>&1; then
+        return 0
+      fi
+    else
+      command -v "$tok" >/dev/null 2>&1 && return 0
+      for p in \
+        "${home}/.local/bin/${tok}" \
+        "${home}/bin/${tok}" \
+        "/opt/homebrew/bin/${tok}" \
+        "/opt/homebrew/sbin/${tok}" \
+        "/usr/local/bin/${tok}" \
+        "${home}/.local/share/strata-hosts/${pid}/venv/bin/${tok}"; do
+        [[ -x "$p" ]] && return 0
+      done
+    fi
+  done
+  return 1
 }
 
 register_host_plugin() {
@@ -4734,7 +4775,15 @@ _poll_all_server_updates() {
     rm -rf "$tmp_dir" 2>/dev/null || true
     mkdir -p "$tmp_dir" 2>/dev/null || exit 0
     local pid
+    local -a poll_pids=()
     for pid in "${AVAILABLE_HOST_PLUGINS[@]}"; do
+      if _host_plugin_installed_fast "$pid"; then
+        poll_pids+=("$pid")
+      else
+        printf "%s|false|\n" "$pid" > "${tmp_dir}/${pid}" 2>/dev/null || true
+      fi
+    done
+    for pid in ${poll_pids[@]+"${poll_pids[@]}"}; do
       (
         if [[ -z "${HOST_PLUGIN_LOADED[$pid]:-}" ]]; then
           load_plugin hosts "$pid" >/dev/null 2>&1 || exit 0
@@ -4848,6 +4897,19 @@ _render_startup_update_splash() {
   printf "\033[?25h"
 }
 
+_load_installed_host_plugins() {
+  [[ "$NO_PLUGINS" != true ]] || return 0
+  discover_host_plugins
+  local pid
+  for pid in "${AVAILABLE_HOST_PLUGINS[@]}"; do
+    [[ -n "${HOST_PLUGIN_LOADED[$pid]:-}" ]] && continue
+    [[ -n "${HOST_PLUGIN_BINS[$pid]:-}" ]] || continue
+    if _host_plugin_installed_fast "$pid"; then
+      load_plugin hosts "$pid" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
 check_server_updates_now() {
   [[ "$NO_PLUGINS" != true && "$CHECK_ONLY" != true ]] || return 0
   discover_host_plugins
@@ -4863,6 +4925,7 @@ check_server_updates_now() {
     _poll_all_server_updates true
   fi
   load_server_update_states
+  _load_installed_host_plugins
 }
 
 stop_server_update_poller() {
@@ -5646,6 +5709,7 @@ format_index_row() {
 }
 
 show_stats_page() {
+  _load_installed_host_plugins
   while true; do
     print_header stats
     local body=""

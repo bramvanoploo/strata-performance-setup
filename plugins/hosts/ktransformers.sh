@@ -3,6 +3,7 @@
 # PLUGIN_NAME: KTransformers
 # PLUGIN_DESC: Install, update, manage service, and benchmark KTransformers hybrid MoE server
 # PLUGIN_PLATFORMS: linux
+# PLUGIN_BINS: ktransformers,venv:ktransformers
 
 _KTRANS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_KTRANS_DIR}/_common.sh" ]] && source "${_KTRANS_DIR}/_common.sh"

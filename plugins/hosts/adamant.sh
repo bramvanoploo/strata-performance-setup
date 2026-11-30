@@ -3,6 +3,7 @@
 # PLUGIN_NAME: Adamant
 # PLUGIN_DESC: Install, update, manage service, and benchmark Adamant (NVIDIA Ada/Ampere Basalt/Strata fork)
 # PLUGIN_PLATFORMS: linux-nvidia
+# PLUGIN_BINS: none
 
 _ADAMANT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_ADAMANT_DIR}/_common.sh" ]] && source "${_ADAMANT_DIR}/_common.sh"

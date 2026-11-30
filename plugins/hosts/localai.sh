@@ -3,6 +3,7 @@
 # PLUGIN_NAME: LocalAI
 # PLUGIN_DESC: Install, update, manage service, and benchmark LocalAI server
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: local-ai,localai
 
 _LOCALAI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_LOCALAI_DIR}/_common.sh" ]] && source "${_LOCALAI_DIR}/_common.sh"

@@ -3,6 +3,7 @@
 # PLUGIN_NAME: ik_llama.cpp
 # PLUGIN_DESC: Install, update, manage service, and benchmark ik_llama.cpp (CPU/hybrid MoE)
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: none
 
 _IK_LLAMACPP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_IK_LLAMACPP_DIR}/_common.sh" ]] && source "${_IK_LLAMACPP_DIR}/_common.sh"
