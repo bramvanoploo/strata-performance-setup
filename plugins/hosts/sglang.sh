@@ -3,6 +3,7 @@
 # PLUGIN_NAME: SGLang
 # PLUGIN_DESC: Install, update, manage service, and benchmark SGLang inference server
 # PLUGIN_PLATFORMS: linux
+# PLUGIN_BINS: venv:python3,py:sglang
 
 _SGLANG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_SGLANG_DIR}/_common.sh" ]] && source "${_SGLANG_DIR}/_common.sh"

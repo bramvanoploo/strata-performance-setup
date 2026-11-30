@@ -3,6 +3,7 @@
 # PLUGIN_NAME: vLLM
 # PLUGIN_DESC: Install, update, manage service, and benchmark vLLM inference server
 # PLUGIN_PLATFORMS: linux
+# PLUGIN_BINS: vllm,venv:vllm
 
 _VLLM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_VLLM_DIR}/_common.sh" ]] && source "${_VLLM_DIR}/_common.sh"

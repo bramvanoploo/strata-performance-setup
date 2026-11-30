@@ -3,6 +3,7 @@
 # PLUGIN_NAME: MLX LM
 # PLUGIN_DESC: Install, update, manage service, and benchmark MLX LM on Apple Silicon
 # PLUGIN_PLATFORMS: macos-arm64
+# PLUGIN_BINS: mlx_lm.server,venv:mlx_lm.server
 
 _MLX_LM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_MLX_LM_DIR}/_common.sh" ]] && source "${_MLX_LM_DIR}/_common.sh"

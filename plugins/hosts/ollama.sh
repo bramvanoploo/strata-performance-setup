@@ -3,6 +3,7 @@
 # PLUGIN_NAME: Ollama
 # PLUGIN_DESC: Install, update, manage service, and benchmark Ollama LLM server
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: ollama
 
 _OLLAMA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_OLLAMA_DIR}/_common.sh" ]] && source "${_OLLAMA_DIR}/_common.sh"

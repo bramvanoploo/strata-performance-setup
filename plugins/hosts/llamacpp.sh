@@ -3,6 +3,7 @@
 # PLUGIN_NAME: llama.cpp
 # PLUGIN_DESC: Install, update, manage service, and benchmark llama.cpp (llama-server)
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: llama-server
 
 _LLAMACPP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_LLAMACPP_DIR}/_common.sh" ]] && source "${_LLAMACPP_DIR}/_common.sh"

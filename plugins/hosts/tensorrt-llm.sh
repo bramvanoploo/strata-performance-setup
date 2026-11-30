@@ -3,6 +3,7 @@
 # PLUGIN_NAME: TensorRT-LLM
 # PLUGIN_DESC: Install, update, manage service, and benchmark NVIDIA TensorRT-LLM (trtllm-serve)
 # PLUGIN_PLATFORMS: linux-nvidia
+# PLUGIN_BINS: trtllm-serve,venv:trtllm-serve
 
 _TRTLLM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_TRTLLM_DIR}/_common.sh" ]] && source "${_TRTLLM_DIR}/_common.sh"

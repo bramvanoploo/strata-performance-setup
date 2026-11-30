@@ -3,6 +3,7 @@
 # PLUGIN_NAME: OpenVINO
 # PLUGIN_DESC: Install, update, manage service, and benchmark OpenVINO Model Server (Intel NPU/GPU/CPU)
 # PLUGIN_PLATFORMS: linux
+# PLUGIN_BINS: ovms
 
 _OPENVINO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_OPENVINO_DIR}/_common.sh" ]] && source "${_OPENVINO_DIR}/_common.sh"

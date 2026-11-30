@@ -2,6 +2,7 @@
 # PLUGIN_ID: strata
 # PLUGIN_NAME: Strata
 # PLUGIN_DESC: Install, update, launch, and benchmark Strata LLM server
+# PLUGIN_BINS: strata
 
 if [[ -z "${_HOST_COMMON_LOADED:-}" ]]; then
   # shellcheck source=/dev/null

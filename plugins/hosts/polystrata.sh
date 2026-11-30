@@ -3,6 +3,7 @@
 # PLUGIN_NAME: PolyStrata
 # PLUGIN_DESC: Install, update, manage service, and benchmark PolyStrata (Strata fork, multi-engine)
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: polystrata,strata-poly,venv:polystrata,venv:strata-poly
 
 _POLYSTRATA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_POLYSTRATA_DIR}/_common.sh" ]] && source "${_POLYSTRATA_DIR}/_common.sh"

@@ -3,6 +3,7 @@
 # PLUGIN_NAME: exo
 # PLUGIN_DESC: Install, update, manage service, and benchmark exo distributed cluster server
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: exo,venv:exo
 
 _EXO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_EXO_DIR}/_common.sh" ]] && source "${_EXO_DIR}/_common.sh"

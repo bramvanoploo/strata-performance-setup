@@ -3,6 +3,7 @@
 # PLUGIN_NAME: Basalt
 # PLUGIN_DESC: Install, update, manage service, and benchmark Basalt (NVIDIA Blackwell Strata fork)
 # PLUGIN_PLATFORMS: linux-nvidia
+# PLUGIN_BINS: basalt,venv:basalt
 
 _BASALT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_BASALT_DIR}/_common.sh" ]] && source "${_BASALT_DIR}/_common.sh"

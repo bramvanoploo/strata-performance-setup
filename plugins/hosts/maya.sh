@@ -3,6 +3,7 @@
 # PLUGIN_NAME: Project Maya
 # PLUGIN_DESC: Install, update, manage service, and benchmark Project Maya (Strata fork)
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: maya,project-maya,venv:maya,venv:project-maya
 
 _MAYA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_MAYA_DIR}/_common.sh" ]] && source "${_MAYA_DIR}/_common.sh"

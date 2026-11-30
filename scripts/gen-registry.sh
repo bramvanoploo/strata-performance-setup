@@ -29,9 +29,10 @@ for cat in hosts tweaks; do
     name="$(sed -n 's/^# PLUGIN_NAME:[[:space:]]*//p; /^# PLUGIN_NAME:/q' "$f" || true)"
     desc="$(sed -n 's/^# PLUGIN_DESC:[[:space:]]*//p; /^# PLUGIN_DESC:/q' "$f" || true)"
     plat="$(sed -n 's/^# PLUGIN_PLATFORMS:[[:space:]]*//p; /^# PLUGIN_PLATFORMS:/q' "$f" || true)"
+    bins="$(sed -n 's/^# PLUGIN_BINS:[[:space:]]*//p; /^# PLUGIN_BINS:/q' "$f" || true)"
     sha="$(_hash_file "$f")"
-    printf '%s\t%s\t%s\t%s\tplugins/%s/%s\t%s\t%s\n' \
-      "$cat" "$id" "${name:-$id}" "${desc:-}" "$cat" "$base" "$sha" "${plat:-all}" >> "$tmp"
+    printf '%s\t%s\t%s\t%s\tplugins/%s/%s\t%s\t%s\t%s\n' \
+      "$cat" "$id" "${name:-$id}" "${desc:-}" "$cat" "$base" "$sha" "${plat:-all}" "$bins" >> "$tmp"
   done
 done
 

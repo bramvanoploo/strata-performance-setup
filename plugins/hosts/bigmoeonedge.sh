@@ -3,6 +3,7 @@
 # PLUGIN_NAME: BigMoeOnEdge
 # PLUGIN_DESC: Install, update, manage service, and benchmark BigMoeOnEdge (Strata fork, MoE streaming)
 # PLUGIN_PLATFORMS: all
+# PLUGIN_BINS: bmoe-server,venv:bmoe-server
 
 _BIGMOEONEDGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "${_BIGMOEONEDGE_DIR}/_common.sh" ]] && source "${_BIGMOEONEDGE_DIR}/_common.sh"
