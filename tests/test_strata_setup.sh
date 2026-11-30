@@ -1054,6 +1054,276 @@ EOF
   applicable_low_swappiness && fail "low_swappiness should hide after revert while bpftune is active" || pass "low_swappiness hides after revert while bpftune is active"
 )
 
+# 22. Strata and Strata fork preset switching
+(
+  set +e
+  source "${REPO_ROOT}/plugins/hosts/_common.sh"
+  source "${REPO_ROOT}/plugins/hosts/strata.sh"
+
+  STRATA_BIN="/usr/local/bin/strata"
+  STRATA_RUNNING_PRESET=""
+  STRATA_RUNNING_URL=""
+  TARGET_HOME="${TMP_DIR}/preset_home"
+  TARGET_USER="$(id -un)"
+  HAS_SYSTEMD=true HAS_LAUNCHD=false
+  mkdir -p "${TARGET_HOME}/.config/strata/launch-presets"
+  echo '{}' > "${TARGET_HOME}/.config/strata/launch-presets/alpha.json"
+  echo '{}' > "${TARGET_HOME}/.config/strata/launch-presets/beta.json"
+
+  build_strata_options
+  assert_contains "${ACTIVE_STRATA_OPTIONS[*]}" "preset" "build_strata_options includes preset when installed"
+  assert_eq "$(title_strata_preset)" "Switch Strata Preset" "title_strata_preset returns title"
+  STRATA_BIN=""
+  assert_contains "$(badge_strata_preset)" "[NOT INSTALLED]" "badge_strata_preset shows NOT INSTALLED when binary missing"
+  STRATA_BIN="/usr/local/bin/strata"
+  STRATA_RUNNING_PRESET="alpha"
+  assert_contains "$(badge_strata_preset)" "[alpha]" "badge_strata_preset shows active preset"
+  assert_contains "$(explain_strata_preset)" "Active preset:" "explain_strata_preset shows active preset"
+  STRATA_RUNNING_PRESET="very-long-preset-name"
+  assert_contains "$(badge_strata_preset)" "very-long-pr" "badge_strata_preset truncates long preset name"
+  STRATA_RUNNING_PRESET=""
+  assert_contains "$(badge_strata_preset)" "[2 SAVED]" "badge_strata_preset shows saved preset count"
+  assert_contains "$(explain_strata_preset)" "Saved presets: 2" "explain_strata_preset shows saved count"
+
+  SVC_UNIT_FILE="${TMP_DIR}/strata.service.unit"
+  SVC_LOG="${TMP_DIR}/svc_actions.log"
+  LAUNCH_LOG="${TMP_DIR}/launch_actions.log"
+  : > "$SVC_LOG"
+  : > "$LAUNCH_LOG"
+  MOCK_SVC_EXISTS=false
+  MOCK_SVC_ACTIVE=false
+
+  refresh_strata_bin() { :; }
+  refresh_strata_running() { :; }
+  strata_runtime_env_list() { :; }
+  wait_for_strata_model_live() { return 0; }
+  wait_for_strata_stopped() { MOCK_SVC_ACTIVE=false; STRATA_RUNNING_PRESET=""; return 0; }
+  strata_service_installed() { [[ "$MOCK_SVC_EXISTS" == true ]]; }
+  service_installed() { [[ "$1" == "strata.service" && "$MOCK_SVC_EXISTS" == true ]]; }
+  unit_active() { [[ "$1" == "strata.service" && "$MOCK_SVC_ACTIVE" == true ]]; }
+  install_service() {
+    cat > "$SVC_UNIT_FILE"
+    MOCK_SVC_EXISTS=true
+    echo "install_service:$1" >> "$SVC_LOG"
+    return 0
+  }
+  service_ctl() {
+    echo "service_ctl:$1:$2" >> "$SVC_LOG"
+    case "$1" in
+      start|restart) MOCK_SVC_ACTIVE=true ;;
+      stop) MOCK_SVC_ACTIVE=false ;;
+    esac
+    return 0
+  }
+  run_as_user_exec() {
+    echo "run:$*" >> "$LAUNCH_LOG"
+    return 0
+  }
+
+  # 22a. Confirm + no existing service -> creates and starts service
+  confirm_yn() { return 0; }
+  strata_action_preset >/dev/null <<< "1"
+  assert_contains "$(cat "$SVC_UNIT_FILE")" "--preset \"alpha\"" "strata_action_preset creates service with alpha"
+  assert_contains "$(cat "$SVC_LOG")" "install_service:strata.service" "strata_action_preset installs new service"
+  assert_contains "$(cat "$SVC_LOG")" "service_ctl:start:strata.service" "strata_action_preset starts new service"
+
+  # 22b. Confirm + existing running service -> updates and restarts service
+  : > "$SVC_LOG"
+  MOCK_SVC_EXISTS=true
+  MOCK_SVC_ACTIVE=true
+  strata_action_preset >/dev/null <<< "2"
+  assert_contains "$(cat "$SVC_UNIT_FILE")" "--preset \"beta\"" "strata_action_preset updates service to beta"
+  assert_contains "$(cat "$SVC_LOG")" "service_ctl:restart:strata.service" "strata_action_preset restarts running service"
+
+  # 22c. Confirm + existing stopped service -> updates and starts service
+  : > "$SVC_LOG"
+  MOCK_SVC_EXISTS=true
+  MOCK_SVC_ACTIVE=false
+  strata_action_preset >/dev/null <<< "1"
+  assert_contains "$(cat "$SVC_UNIT_FILE")" "--preset \"alpha\"" "strata_action_preset updates stopped service to alpha"
+  assert_contains "$(cat "$SVC_LOG")" "service_ctl:start:strata.service" "strata_action_preset starts stopped service"
+
+  # 22d. Decline + running service -> does not edit service, stops it, launches directly
+  : > "$SVC_LOG"
+  : > "$LAUNCH_LOG"
+  MOCK_SVC_EXISTS=true
+  MOCK_SVC_ACTIVE=true
+  confirm_yn() { return 1; }
+  strata_action_preset >/dev/null <<< "2"
+  assert_contains "$(cat "$SVC_UNIT_FILE")" "--preset \"alpha\"" "declining leaves existing service unit untouched"
+  assert_not_contains "$(cat "$SVC_LOG")" "install_service" "declining does not reinstall service"
+  assert_contains "$(cat "$SVC_LOG")" "service_ctl:stop:strata.service" "declining stops running service"
+  assert_contains "$(cat "$LAUNCH_LOG")" "launch --preset beta --no-tui --yes" "declining launches preset directly"
+
+  # 22d2. Edge cases: cancel, invalid choice, non-service running instance, empty presets, install_strata_service_fn
+  : > "$SVC_LOG"
+  : > "$LAUNCH_LOG"
+  strata_action_preset >/dev/null <<< ""
+  [[ ! -s "$SVC_LOG" ]] && ! grep -q "launch --preset" "$LAUNCH_LOG" && pass "strata_action_preset empty input cancels" || fail "strata_action_preset empty input did not cancel"
+
+  rc_inv=0
+  strata_action_preset >/dev/null 2>&1 <<< "99" || rc_inv=$?
+  (( rc_inv != 0 )) && pass "strata_action_preset rejects out-of-range choice" || fail "strata_action_preset accepted out-of-range choice"
+
+  MOCK_SVC_EXISTS=false
+  MOCK_SVC_ACTIVE=false
+  STRATA_RUNNING_PRESET="alpha"
+  : > "$LAUNCH_LOG"
+  confirm_yn() { return 0; }
+  strata_action_preset >/dev/null <<< "2"
+  assert_contains "$(cat "$LAUNCH_LOG")" "launch --stop" "confirming with non-service running instance stops it first"
+
+  MOCK_SVC_EXISTS=false
+  MOCK_SVC_ACTIVE=false
+  STRATA_RUNNING_PRESET="alpha"
+  : > "$LAUNCH_LOG"
+  confirm_yn() { return 1; }
+  strata_action_preset >/dev/null <<< "2"
+  assert_contains "$(cat "$LAUNCH_LOG")" "launch --stop" "declining with non-service running instance stops it first"
+  assert_contains "$(cat "$LAUNCH_LOG")" "launch --preset beta --no-tui --yes" "declining with non-service running instance launches new preset"
+
+  : > "$SVC_LOG"
+  MOCK_SVC_EXISTS=false
+  MOCK_SVC_ACTIVE=false
+  STRATA_RUNNING_PRESET=""
+  install_strata_service_fn >/dev/null <<< "1"
+  assert_contains "$(cat "$SVC_LOG")" "install_service:strata.service" "install_strata_service_fn uses shared unit writer"
+
+  rm -f "${TARGET_HOME}/.config/strata/launch-presets/"*.json
+  assert_contains "$(badge_strata_preset)" "[NONE SAVED]" "badge_strata_preset shows NONE SAVED when empty"
+  confirm_yn() { return 1; }
+  strata_action_preset >/dev/null && pass "strata_action_preset handles 0 presets cleanly" || fail "strata_action_preset failed on 0 presets"
+
+  # 22e. Fork options list + JSON preset discovery + _host_switch_config_preset
+  assert_contains "$(_host_build_options_list true false "installer" false true)" "preset" "_host_build_options_list includes preset when enabled"
+  assert_not_contains "$(_host_build_options_list true false "installer" false false)" "preset" "_host_build_options_list omits preset when disabled"
+  assert_contains "$(_host_option_row 0 "preset" "Basalt" "basalt.service" "v1.0" false false)" "[PRESET]" "_host_option_row renders preset badge"
+  assert_contains "$(_host_option_row 0 "preset" "Basalt" "basalt.service" "v1.0" false false)" "Switch Basalt preset" "_host_option_row renders preset title"
+
+  fork_dir="${TMP_DIR}/fork_presets"
+  mkdir -p "${fork_dir}/presets"
+  echo '{}' > "${fork_dir}/basalt_config.json"
+  echo '{}' > "${fork_dir}/presets/fast.json"
+  echo '{}' > "${fork_dir}/package.json"
+  echo '{}' > "${fork_dir}/model.tune.json"
+  found_presets="$(_host_find_json_presets "$fork_dir" "${fork_dir}/presets" "$fork_dir")"
+  assert_contains "$found_presets" "basalt_config.json" "_host_find_json_presets finds config json"
+  assert_contains "$found_presets" "fast.json" "_host_find_json_presets finds preset json"
+  assert_not_contains "$found_presets" "package.json" "_host_find_json_presets skips package.json"
+  assert_not_contains "$found_presets" "model.tune.json" "_host_find_json_presets skips .tune.json"
+
+  FORK_UNIT_FILE="${TMP_DIR}/basalt.service.unit"
+  FORK_SVC_LOG="${TMP_DIR}/fork_svc.log"
+  FORK_RUN_LOG="${TMP_DIR}/fork_run.log"
+  : > "$FORK_SVC_LOG"
+  : > "$FORK_RUN_LOG"
+  FORK_SVC_EXISTS=true
+  FORK_SVC_ACTIVE=true
+  service_installed() { [[ "$1" == "basalt.service" && "$FORK_SVC_EXISTS" == true ]]; }
+  unit_active() { [[ "$1" == "basalt.service" && "$FORK_SVC_ACTIVE" == true ]]; }
+  _host_proc_running() { return 1; }
+  _host_endpoint_running() { return 0; }
+  install_service() {
+    cat > "$FORK_UNIT_FILE"
+    FORK_SVC_EXISTS=true
+    echo "install_service:$1" >> "$FORK_SVC_LOG"
+    return 0
+  }
+  service_ctl() {
+    echo "service_ctl:$1:$2" >> "$FORK_SVC_LOG"
+    case "$1" in
+      start|restart) FORK_SVC_ACTIVE=true ;;
+      stop) FORK_SVC_ACTIVE=false ;;
+    esac
+    return 0
+  }
+  run_as_user_exec() {
+    echo "run:$*" >> "$FORK_RUN_LOG"
+    return 0
+  }
+
+  confirm_yn() { return 0; }
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --url "http://127.0.0.1:8080" --log-file "${TMP_DIR}/basalt.log" \
+    --dir "$fork_dir" --dir "${fork_dir}/presets" >/dev/null <<< "2"
+  assert_contains "$(cat "$FORK_UNIT_FILE")" "fast.json" "fork preset switch updates service unit"
+  assert_contains "$(cat "$FORK_SVC_LOG")" "service_ctl:restart:basalt.service" "fork preset switch restarts running service"
+
+  : > "$FORK_SVC_LOG"
+  : > "$FORK_RUN_LOG"
+  confirm_yn() { return 1; }
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --url "http://127.0.0.1:8080" --log-file "${TMP_DIR}/basalt.log" \
+    --dir "$fork_dir" --dir "${fork_dir}/presets" >/dev/null <<< "1"
+  assert_contains "$(cat "$FORK_UNIT_FILE")" "fast.json" "declining fork preset switch leaves service unit untouched"
+  assert_not_contains "$(cat "$FORK_SVC_LOG")" "install_service" "declining fork preset switch does not edit service"
+  assert_contains "$(cat "$FORK_SVC_LOG")" "service_ctl:stop:basalt.service" "declining fork preset switch stops running service"
+  assert_contains "$(cat "$FORK_RUN_LOG")" "basalt_config.json" "declining fork preset switch launches selected config directly"
+
+  # 22f. Fork switch edge cases: no existing service, stopped service, cancel, invalid, empty dir
+  : > "$FORK_SVC_LOG"
+  FORK_SVC_EXISTS=false
+  FORK_SVC_ACTIVE=false
+  confirm_yn() { return 0; }
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --url "http://127.0.0.1:8080" --log-file "${TMP_DIR}/basalt.log" \
+    --dir "$fork_dir" --dir "${fork_dir}/presets" >/dev/null <<< "1"
+  assert_contains "$(cat "$FORK_SVC_LOG")" "install_service:basalt.service" "fork preset switch creates new service when absent"
+  assert_contains "$(cat "$FORK_SVC_LOG")" "service_ctl:start:basalt.service" "fork preset switch starts new service"
+
+  : > "$FORK_SVC_LOG"
+  FORK_SVC_EXISTS=true
+  FORK_SVC_ACTIVE=false
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --url "http://127.0.0.1:8080" --log-file "${TMP_DIR}/basalt.log" \
+    --dir "$fork_dir" --dir "${fork_dir}/presets" >/dev/null <<< "2"
+  assert_contains "$(cat "$FORK_SVC_LOG")" "service_ctl:start:basalt.service" "fork preset switch starts stopped service"
+
+  : > "$FORK_SVC_LOG"
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --dir "$fork_dir" >/dev/null <<< ""
+  [[ ! -s "$FORK_SVC_LOG" ]] && pass "fork preset switch cancels on empty input" || fail "fork preset switch did not cancel on empty input"
+
+  rc_fork_inv=0
+  _host_switch_config_preset \
+    --name "Basalt" --unit "basalt.service" --desc "Basalt Server" \
+    --proc-re "basalt serve" --work-dir "$fork_dir" \
+    --cmd-template "/usr/local/bin/basalt serve --config {CONFIG}" \
+    --dir "$fork_dir" >/dev/null 2>&1 <<< "99" || rc_fork_inv=$?
+  (( rc_fork_inv != 0 )) && pass "fork preset switch rejects invalid selection" || fail "fork preset switch accepted invalid selection"
+
+  empty_fork_dir="${TMP_DIR}/empty_fork"
+  mkdir -p "$empty_fork_dir"
+  assert_contains "$(_host_switch_config_preset --name "Basalt" --unit "basalt.service" --desc "Basalt" --cmd-template "basalt --config {CONFIG}" --dir "$empty_fork_dir")" "No saved Basalt preset/config files" "fork preset switch reports missing presets"
+
+  # 22g. Fork plugin dispatch wiring (basalt, adamant, polystrata)
+  source "${REPO_ROOT}/plugins/hosts/basalt.sh"
+  source "${REPO_ROOT}/plugins/hosts/adamant.sh"
+  source "${REPO_ROOT}/plugins/hosts/polystrata.sh"
+  BASALT_BIN="/usr/local/bin/basalt"
+  ADAMANT_BIN="/usr/local/bin/adamant"
+  POLYSTRATA_BIN="/usr/bin/python3"
+  _host_switch_config_preset() { echo "called:$*"; }
+  assert_contains "$(_basalt_dispatch preset)" "--unit basalt.service" "_basalt_dispatch preset invokes _host_switch_config_preset"
+  assert_contains "$(_adamant_dispatch preset)" "--unit adamant.service" "_adamant_dispatch preset invokes _host_switch_config_preset"
+  assert_contains "$(_polystrata_dispatch preset)" "--unit polystrata.service" "_polystrata_dispatch preset invokes _host_switch_config_preset"
+)
+
 PASS="$(grep -c '^P$' "$RESULTS_FILE" || true)"
 FAIL="$(grep -c '^F$' "$RESULTS_FILE" || true)"
 echo ""

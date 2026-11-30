@@ -777,6 +777,139 @@ _host_manage_service_action() {
   fi
 }
 
+_host_find_json_presets() {
+  local d f base seen=""
+  for d in "$@"; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*.json; do
+      [[ -f "$f" ]] || continue
+      base="$(basename "$f")"
+      case "$base" in
+        package.json|package-lock.json|tsconfig.json|calibration.json|patches.json|*.tune.json) continue ;;
+      esac
+      case "$seen" in
+        *"|${f}|"*) continue ;;
+      esac
+      seen+="|${f}|"
+      printf '%s\n' "$f"
+    done
+  done
+}
+
+_host_stop_nonservice_proc() {
+  local proc_re="$1" i=0
+  [[ -n "$proc_re" ]] || return 0
+  _host_proc_running "$proc_re" || return 0
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -f "$proc_re" 2>/dev/null || run_root pkill -f "$proc_re" 2>/dev/null || true
+    while (( i < 10 )) && _host_proc_running "$proc_re"; do
+      sleep 1
+      ((i++))
+    done
+  fi
+}
+
+_host_switch_config_preset() {
+  local label="" unit="" desc="" proc_re="" work_dir="" cmd_tmpl="" url="" health="/v1/models" log_file=""
+  local -a search_dirs=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --name) label="$2"; shift 2 ;;
+      --unit) unit="$2"; shift 2 ;;
+      --desc) desc="$2"; shift 2 ;;
+      --proc-re) proc_re="$2"; shift 2 ;;
+      --work-dir) work_dir="$2"; shift 2 ;;
+      --cmd-template) cmd_tmpl="$2"; shift 2 ;;
+      --url) url="$2"; shift 2 ;;
+      --health) health="$2"; shift 2 ;;
+      --log-file) log_file="$2"; shift 2 ;;
+      --dir) search_dirs+=("$2"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+
+  local -a presets=()
+  local f i=1 choice selected_cfg selected_label cmd q_cfg
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && presets+=("$f")
+  done < <(_host_find_json_presets "${search_dirs[@]}")
+
+  if (( ${#presets[@]} == 0 )); then
+    echo -e "${C_YELLOW}No saved ${label} preset/config files (*.json) found.${C_RESET}"
+    if (( ${#search_dirs[@]} > 0 )); then
+      echo -e "${C_DIM}Searched: ${search_dirs[*]}${C_RESET}"
+    fi
+    return 0
+  fi
+
+  echo -e "\n${C_BOLD}Available ${label} presets:${C_RESET}"
+  for f in "${presets[@]}"; do
+    echo "  $i) $(basename "$f" .json) (${f})"
+    ((i++))
+  done
+  read -r -p "Select preset [1-${#presets[@]}] (Enter to cancel): " choice
+  [[ -z "$choice" ]] && return 0
+  if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#presets[@]} )); then
+    echo -e "${C_RED}Invalid selection.${C_RESET}"; return 1
+  fi
+  selected_cfg="${presets[$((choice-1))]}"
+  selected_label="$(basename "$selected_cfg" .json)"
+  q_cfg="$(_host_shell_quote "$selected_cfg")"
+  cmd="${cmd_tmpl//\{CONFIG\}/$q_cfg}"
+
+  if confirm_yn "Start preset '${selected_label}' automatically with ${unit}? [Y/n]: " "Y"; then
+    local had_service=false was_active=false
+    service_installed "$unit" && had_service=true
+    unit_active "$unit" && was_active=true
+    if [[ "$was_active" == false ]]; then
+      _host_stop_nonservice_proc "$proc_re"
+    fi
+    _host_install_systemd_unit "$unit" "$desc" "$cmd" "$work_dir" || return 1
+    if [[ "$had_service" == true ]]; then
+      if [[ "$was_active" == true ]]; then
+        service_ctl restart "$unit" || return 1
+        echo -e "${C_GREEN}${label} service (${unit}) updated and restarted with preset '${selected_label}'.${C_RESET}"
+      else
+        unit_active "$unit" || service_ctl start "$unit" || return 1
+        echo -e "${C_GREEN}${label} service (${unit}) updated and started with preset '${selected_label}'.${C_RESET}"
+      fi
+    else
+      unit_active "$unit" || service_ctl start "$unit" || return 1
+      echo -e "${C_GREEN}${label} service (${unit}) created and started with preset '${selected_label}'.${C_RESET}"
+    fi
+  else
+    if service_installed "$unit" && unit_active "$unit"; then
+      echo -e "${C_CYAN}Stopping ${unit}...${C_RESET}"
+      service_ctl stop "$unit" || true
+    fi
+    _host_stop_nonservice_proc "$proc_re"
+
+    [[ -z "$work_dir" ]] && work_dir="${TARGET_HOME:-$HOME}"
+    [[ -z "$log_file" ]] && log_file="${work_dir}/${unit%.service}.log"
+    run_as_user_exec mkdir -p "$(dirname "$log_file")"
+    echo -e "${C_CYAN}Starting ${label} with preset '${selected_label}' (without service)...${C_RESET}"
+    if run_as_user_exec sh -c "cd $(_host_shell_quote "$work_dir") && nohup ${cmd} > $(_host_shell_quote "$log_file") 2>&1 </dev/null &"; then
+      local w=0 ready=false
+      while (( w < 10 )); do
+        if [[ -n "$url" ]] && _host_endpoint_running "${url}${health}" "$proc_re" "" "$unit"; then
+          ready=true
+          break
+        fi
+        sleep 1
+        ((w++))
+      done
+      if [[ "$ready" == true ]]; then
+        echo -e "${C_GREEN}${label} started with preset '${selected_label}' (without service).${C_RESET}"
+      else
+        echo -e "${C_GREEN}${label} launched with preset '${selected_label}' (without service; log: ${log_file}).${C_RESET}"
+      fi
+    else
+      echo -e "${C_RED}Failed to start ${label} with preset '${selected_label}'.${C_RESET}"
+      return 1
+    fi
+  fi
+}
+
 _host_option_row() {
   local idx="$1" opt="$2" name="$3" unit="$4" ver="$5" running="$6" selected="$7"
   local badge="" title="" ptr=" " num=$(( idx + 1 )) row_num=""
@@ -806,6 +939,10 @@ _host_option_row() {
       fi
       title="Manage ${name} service (${unit})"
       ;;
+    preset)
+      badge="${C_CYAN}[PRESET]       ${C_RESET}"
+      title="Switch ${name} preset"
+      ;;
     bench)
       if [[ "$running" == true ]]; then
         badge="${C_GREEN}[READY]        ${C_RESET}"
@@ -834,11 +971,12 @@ _host_option_row() {
 }
 
 _host_build_options_list() {
-  local installed="$1" has_docker="${2:-false}" src="${3:-}" can_bench="${4:-false}"
+  local installed="$1" has_docker="${2:-false}" src="${3:-}" can_bench="${4:-false}" has_presets="${5:-false}"
   local -a opts=()
   if [[ "$installed" == true ]]; then
     [[ "$src" != "manual" ]] && opts+=("update")
     opts+=("service")
+    [[ "$has_presets" == true ]] && opts+=("preset")
     [[ "$can_bench" == true ]] && opts+=("bench")
     opts+=("latest" "uninstall")
   elif [[ "$has_docker" == true ]]; then
@@ -851,7 +989,7 @@ _host_build_options_list() {
 }
 
 _host_run_options_page() {
-  local name="" unit="" refresh_fn="" bin_var="" ver_var="" docker_var="" source_var="" url="" url_var="" is_running_fn="" dispatch_fn=""
+  local name="" unit="" refresh_fn="" bin_var="" ver_var="" docker_var="" source_var="" url="" url_var="" is_running_fn="" dispatch_fn="" has_presets=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --name) name="$2"; shift 2 ;;
@@ -865,6 +1003,7 @@ _host_run_options_page() {
       --url-var) url_var="$2"; shift 2 ;;
       --is-running) is_running_fn="$2"; shift 2 ;;
       --dispatch) dispatch_fn="$2"; shift 2 ;;
+      --has-presets) has_presets="$2"; shift 2 ;;
       *) shift ;;
     esac
   done
@@ -891,7 +1030,7 @@ _host_run_options_page() {
     fi
 
     local -a opts=()
-    read -ra opts <<< "$(_host_build_options_list "$installed" "$has_docker" "$src_val" "$can_bench")"
+    read -ra opts <<< "$(_host_build_options_list "$installed" "$has_docker" "$src_val" "$can_bench" "$has_presets")"
     local total=${#opts[@]}
     (( sel >= total )) && sel=$(( total - 1 ))
     (( sel < 0 )) && sel=0

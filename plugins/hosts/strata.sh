@@ -664,26 +664,21 @@ list_strata_presets() {
     for f in "$preset_dir"/*.json; do [[ -f "$f" ]] && basename "$f" .json; done
   fi
 }
-install_strata_service_fn() {
-  local presets=() line i=1 choice selected_preset user_group
-  while IFS= read -r line; do [[ -n "$line" ]] && presets+=("$line"); done < <(list_strata_presets)
-  if [[ ${#presets[@]} -eq 0 ]]; then
-    echo -e "${C_YELLOW}No saved Strata presets found. Run 'strata launch' first to save a preset.${C_RESET}"
-    return 1
-  fi
-  local svc_mgr="systemd" svc_lbl
+_strata_write_service_unit() {
+  local selected_preset="$1"
+  local user_group numa_prefix="" env_lines="" kv="" svc_lbl
+  local had_service=false was_active=false
+  strata_service_installed && had_service=true
+  unit_active strata.service && was_active=true
   svc_lbl="$(strata_service_label)"
-  [[ "$HAS_LAUNCHD" == true ]] && svc_mgr="launchd"
-  [[ "$HAS_SYSTEMD" == false && "$HAS_LAUNCHD" == false ]] && svc_mgr="service"
-  echo -e "\n${C_BOLD}Select a Strata preset for ${svc_mgr} service:${C_RESET}"
-  for line in "${presets[@]}"; do echo "  $i) $line"; ((i++)); done
-  read -r -p "Preset number [1-${#presets[@]}]: " choice
-  if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#presets[@]} )); then
-    echo -e "${C_RED}Invalid selection.${C_RESET}"; return 1
+
+  if [[ "$was_active" == false && -n "$STRATA_RUNNING_PRESET" ]]; then
+    echo -e "${C_CYAN}Stopping running Strata instance (${STRATA_RUNNING_PRESET}) before starting service...${C_RESET}"
+    run_as_user_exec "$STRATA_BIN" launch --stop || true
+    wait_for_strata_stopped 60 || return 1
   fi
-  selected_preset="${presets[$((choice-1))]}"
+
   user_group="$(id -gn "$TARGET_USER")"
-  local numa_prefix="" env_lines="" kv=""
   [[ -f "$NUMACTL_MARKER" ]] && command -v numactl >/dev/null 2>&1 && numa_prefix="$(command -v numactl) --interleave=all "
   while IFS= read -r kv; do
     [[ -n "$kv" ]] && env_lines+="Environment=${kv}"$'\n'
@@ -711,7 +706,39 @@ SyslogIdentifier=strata
 [Install]
 WantedBy=multi-user.target
 EOF
-  echo -e "${C_GREEN}${svc_lbl} installed and started with preset '${selected_preset}'.${C_RESET}"
+
+  if [[ "$had_service" == true ]]; then
+    if [[ "$was_active" == true ]]; then
+      service_ctl restart strata.service || return 1
+      echo -e "${C_GREEN}${svc_lbl} updated and restarted with preset '${selected_preset}'.${C_RESET}"
+    else
+      unit_active strata.service || service_ctl start strata.service || return 1
+      echo -e "${C_GREEN}${svc_lbl} updated and started with preset '${selected_preset}'.${C_RESET}"
+    fi
+  else
+    unit_active strata.service || service_ctl start strata.service || return 1
+    echo -e "${C_GREEN}${svc_lbl} created and started with preset '${selected_preset}'.${C_RESET}"
+  fi
+}
+
+install_strata_service_fn() {
+  local presets=() line i=1 choice selected_preset
+  while IFS= read -r line; do [[ -n "$line" ]] && presets+=("$line"); done < <(list_strata_presets)
+  if [[ ${#presets[@]} -eq 0 ]]; then
+    echo -e "${C_YELLOW}No saved Strata presets found. Run 'strata launch' first to save a preset.${C_RESET}"
+    return 1
+  fi
+  local svc_mgr="systemd"
+  [[ "$HAS_LAUNCHD" == true ]] && svc_mgr="launchd"
+  [[ "$HAS_SYSTEMD" == false && "$HAS_LAUNCHD" == false ]] && svc_mgr="service"
+  echo -e "\n${C_BOLD}Select a Strata preset for ${svc_mgr} service:${C_RESET}"
+  for line in "${presets[@]}"; do echo "  $i) $line"; ((i++)); done
+  read -r -p "Preset number [1-${#presets[@]}]: " choice
+  if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#presets[@]} )); then
+    echo -e "${C_RED}Invalid selection.${C_RESET}"; return 1
+  fi
+  selected_preset="${presets[$((choice-1))]}"
+  _strata_write_service_unit "$selected_preset"
 }
 format_avg_power_str() {
   local sys_w="${1:-}" gpu_w="${2:-}" cpu_w="${3:-}"
@@ -1590,7 +1617,7 @@ build_strata_options() {
   if [[ -z "$STRATA_BIN" ]]; then
     ACTIVE_STRATA_OPTIONS=(install)
   else
-    ACTIVE_STRATA_OPTIONS=(update remove service benchmark history)
+    ACTIVE_STRATA_OPTIONS=(update remove service preset benchmark history)
   fi
   if strata_show_build_hip; then
     ACTIVE_STRATA_OPTIONS+=(build_hip)
@@ -1607,6 +1634,7 @@ title_strata_service()   {
     echo "Manage Strata Systemd Service (strata.service)"
   fi
 }
+title_strata_preset()    { echo "Switch Strata Preset"; }
 title_strata_benchmark() { echo "Run Strata Benchmark (strata bench run)"; }
 title_strata_history()   { echo "View All Benchmark Results & Coupled Options"; }
 title_strata_build_hip() {
@@ -1639,6 +1667,23 @@ badge_strata_service() {
     unit_active strata.service && echo "${C_GREEN}[ACTIVE]       ${C_RESET}" || echo "${C_YELLOW}[STOPPED]      ${C_RESET}"
   else
     echo "${C_YELLOW}[NOT SETUP]    ${C_RESET}"
+  fi
+}
+badge_strata_preset() {
+  if [[ -z "$STRATA_BIN" ]]; then
+    echo "${C_DIM}[NOT INSTALLED]${C_RESET}"
+  elif [[ -n "$STRATA_RUNNING_PRESET" ]]; then
+    local _p="$STRATA_RUNNING_PRESET"
+    (( ${#_p} > 13 )) && _p="${_p:0:12}…"
+    printf "${C_GREEN}%-15s${C_RESET}" "[${_p}]"
+  else
+    local cnt
+    cnt="$(list_strata_presets | wc -l | tr -d '[:space:]')"
+    if (( cnt > 0 )); then
+      printf "${C_CYAN}%-15s${C_RESET}" "[${cnt} SAVED]"
+    else
+      echo "${C_DIM}[NONE SAVED]   ${C_RESET}"
+    fi
   fi
 }
 badge_strata_benchmark() {
@@ -1806,6 +1851,79 @@ strata_action_service() {
   fi
 }
 
+strata_action_preset() {
+  refresh_strata_bin
+  if [[ -z "$STRATA_BIN" ]]; then
+    if [[ -n "$STRATA_DOCKER_CONTAINER" ]]; then
+      echo -e "${C_YELLOW}Strata is running in Docker (${STRATA_DOCKER_CONTAINER}); manage its lifecycle via Docker/Unraid.${C_RESET}"
+    else
+      echo -e "${C_YELLOW}Strata is not installed. Run [s1] to install Strata first.${C_RESET}"
+    fi
+    return 0
+  fi
+  refresh_strata_running
+
+  local presets=() line i=1 choice selected_preset
+  while IFS= read -r line; do [[ -n "$line" ]] && presets+=("$line"); done < <(list_strata_presets)
+  if [[ ${#presets[@]} -eq 0 ]]; then
+    echo -e "${C_YELLOW}No saved Strata presets found yet.${C_RESET}"
+    if confirm_yn "Launch Strata interactively now ('strata launch') to create a preset? [y/N]: " "N"; then
+      run_as_user_exec "$STRATA_BIN" launch
+      while IFS= read -r line; do [[ -n "$line" ]] && presets+=("$line"); done < <(list_strata_presets)
+    fi
+    [[ ${#presets[@]} -eq 0 ]] && return 0
+  fi
+
+  echo -e "\n${C_BOLD}Available Strata presets:${C_RESET}"
+  for line in "${presets[@]}"; do
+    if [[ -n "$STRATA_RUNNING_PRESET" && "$line" == "$STRATA_RUNNING_PRESET" ]]; then
+      echo -e "  $i) ${line} ${C_GREEN}(running)${C_RESET}"
+    else
+      echo "  $i) $line"
+    fi
+    ((i++))
+  done
+  read -r -p "Select preset [1-${#presets[@]}] (Enter to cancel): " choice
+  [[ -z "$choice" ]] && return 0
+  if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#presets[@]} )); then
+    echo -e "${C_RED}Invalid selection.${C_RESET}"; return 1
+  fi
+  selected_preset="${presets[$((choice-1))]}"
+
+  local svc_lbl
+  svc_lbl="$(strata_service_label)"
+  if confirm_yn "Start preset '${selected_preset}' automatically with ${svc_lbl}? [Y/n]: " "Y"; then
+    if _strata_write_service_unit "$selected_preset"; then
+      wait_for_strata_model_live 120 || true
+    else
+      echo -e "${C_RED}Failed to configure or start ${svc_lbl}.${C_RESET}"
+      return 1
+    fi
+  else
+    if strata_service_installed && unit_active strata.service; then
+      echo -e "${C_CYAN}Stopping ${svc_lbl}...${C_RESET}"
+      service_ctl stop strata.service || true
+      wait_for_strata_stopped 60 || return 1
+    elif [[ -n "$STRATA_RUNNING_PRESET" ]]; then
+      echo -e "${C_CYAN}Stopping running Strata instance (${STRATA_RUNNING_PRESET})...${C_RESET}"
+      run_as_user_exec "$STRATA_BIN" launch --stop || true
+      wait_for_strata_stopped 60 || return 1
+    fi
+
+    local -a launch_cmd=()
+    [[ -f "$NUMACTL_MARKER" ]] && command -v numactl >/dev/null 2>&1 && launch_cmd+=("$(command -v numactl)" "--interleave=all")
+    launch_cmd+=("$STRATA_BIN" "launch" "--preset" "$selected_preset" "--no-tui" "--yes")
+    echo -e "${C_CYAN}Starting Strata with preset '${selected_preset}' (without service)...${C_RESET}"
+    if run_as_user_exec "${launch_cmd[@]}"; then
+      refresh_strata_running
+      echo -e "${C_GREEN}Strata started with preset '${selected_preset}' (without service).${C_RESET}"
+    else
+      echo -e "${C_RED}Failed to start Strata with preset '${selected_preset}'.${C_RESET}"
+      return 1
+    fi
+  fi
+}
+
 strata_action_benchmark() {
   run_strata_benchmark
 }
@@ -1873,6 +1991,22 @@ EOF
   local preset_count
   preset_count="$(list_strata_presets | wc -l | tr -d '[:space:]')"
   echo -e "\nSaved presets: ${preset_count}"
+}
+
+explain_strata_preset() {
+  local svc_lbl
+  svc_lbl="$(strata_service_label)"
+  cat <<EOF
+Impact:
+  Lists saved 'strata launch' presets and lets you switch to a different
+  preset. You can choose to start it automatically with ${svc_lbl} (creating
+  or updating and restarting/starting the service) or stop the service and
+  launch the preset directly without using the service.
+EOF
+  local preset_count
+  preset_count="$(list_strata_presets | wc -l | tr -d '[:space:]')"
+  echo -e "\nSaved presets: ${preset_count}"
+  [[ -n "$STRATA_RUNNING_PRESET" ]] && echo -e "Active preset: ${C_GREEN}${STRATA_RUNNING_PRESET}${C_RESET}"
 }
 
 explain_strata_benchmark() {
@@ -2030,11 +2164,11 @@ _acquire_therock_sdk() {
     local index_html="" fname=""
     index_html="$(curl -fsSL --connect-timeout 15 "https://repo.amd.com/rocm/tarball-multi-arch/" 2>/dev/null || true)"
     if [[ -n "$index_html" ]]; then
-      fname="$(python3 - "$family" <<<"$index_html" <<'PY' 2>/dev/null || true
+      fname="$(python3 -c '
 import re, sys
 fam = re.escape(sys.argv[1])
 html = sys.stdin.read()
-hits = re.findall(rf'(therock-dist-linux-{fam}-([0-9]+(?:\.[0-9]+)*)\.tar\.gz)', html)
+hits = re.findall(rf"(therock-dist-linux-{fam}-([0-9]+(?:\.[0-9]+)*)\.tar\.gz)", html)
 best = None
 for fname, ver in hits:
     if "-tests-" in fname:
@@ -2044,8 +2178,7 @@ for fname, ver in hits:
         best = (key, fname)
 if best:
     print(best[1])
-PY
-)"
+' "$family" <<<"$index_html" 2>/dev/null || true)"
     fi
     if [[ -z "$fname" ]]; then
       echo -e "${C_RED}Could not locate an AMD TheRock Linux tarball for family '${family}'.${C_RESET}"
@@ -2054,7 +2187,8 @@ PY
     url="https://repo.amd.com/rocm/tarball-multi-arch/${fname}"
   fi
 
-  local tarball="${sdk_cache}/$(basename "$url")"
+  local tarball
+  tarball="${sdk_cache}/$(basename "$url")"
   echo -e "${C_CYAN}Downloading AMD TheRock ROCm SDK (${family}): ${url}${C_RESET}"
   echo -e "${C_DIM}This archive is ~1.7 GB and extracts to ~8 GB; downloads resume automatically if interrupted.${C_RESET}"
   if ! run_as_user_exec curl -fL --connect-timeout 15 --retry 3 -C - -o "$tarball" "$url"; then
@@ -2817,6 +2951,7 @@ run_strata_option() {
       update)    action_label="Check & install Strata update" ;;
       remove)    action_label="Remove Strata & uninstall service" ;;
       service)   action_label="Manage strata.service" ;;
+      preset)    action_label="Switch Strata preset" ;;
       benchmark) action_label="Run Strata benchmark" ;;
       history)   action_label="View all benchmark results" ;;
       build_hip) action_label="Build / manage local Strata HIP engine" ;;

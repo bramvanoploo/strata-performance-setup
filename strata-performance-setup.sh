@@ -158,7 +158,7 @@ STRATA_UPDATE_AVAILABLE=false STRATA_UPDATE_SUMMARY="" STRATA_UPDATE_CACHE_FILE=
 UNIT_FILES_CACHE=""
 declare -A PKG_AVAIL_CACHE PKG_INST_CACHE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.11.1"
+SCRIPT_VERSION="1.11.2"
 PLUGIN_BASE_URL="${STRATA_PLUGIN_BASE_URL:-https://raw.githubusercontent.com/bramvanoploo/strata-performance-setup/main}"
 if [[ -n "${STRATA_PLUGIN_CACHE_DIR:-}" ]]; then
   PLUGIN_CACHE_DIR="$STRATA_PLUGIN_CACHE_DIR"
@@ -3086,7 +3086,7 @@ _ensure_registry_file() {
   if [[ "$REGISTRY_FETCHED" != true ]] && { [[ ! -f "$cached_reg" ]] || (( now_s - reg_mtime > 60 )); }; then
     REGISTRY_FETCHED=true
     if [[ $EUID -eq 0 ]]; then
-      mkdir -p -m 0700 "$PLUGIN_CACHE_DIR" 2>/dev/null || true
+      mkdir -p "$PLUGIN_CACHE_DIR" 2>/dev/null && chmod 0700 "$PLUGIN_CACHE_DIR" 2>/dev/null || true
     else
       mkdir -p "$PLUGIN_CACHE_DIR" 2>/dev/null || true
     fi
@@ -3291,7 +3291,7 @@ _fetch_verified_plugin() {
   fi
   if [[ -z "$target_file" ]]; then
     if [[ $EUID -eq 0 ]]; then
-      mkdir -p -m 0700 "${PLUGIN_CACHE_DIR}/${category}" 2>/dev/null || return 1
+      mkdir -p "${PLUGIN_CACHE_DIR}/${category}" 2>/dev/null && chmod 0700 "${PLUGIN_CACHE_DIR}/${category}" 2>/dev/null || return 1
     else
       mkdir -p "${PLUGIN_CACHE_DIR}/${category}" 2>/dev/null || return 1
     fi
