@@ -1,7 +1,7 @@
+hosts	_common	_common		plugins/hosts/_common.sh	02227041e1730fafbb038ffcd8dd1eeca82808a80954981c097a18be4652c0c9	all	
 hosts	adamant	Adamant	Install, update, manage service, and benchmark Adamant (NVIDIA Ada/Ampere Basalt/Strata fork)	plugins/hosts/adamant.sh	1105be8eaa543eee89efea1039b91f082b638b07ee29afb77cdbdfebbbd30ad9	linux-nvidia	none
 hosts	basalt	Basalt	Install, update, manage service, and benchmark Basalt (NVIDIA Blackwell Strata fork)	plugins/hosts/basalt.sh	ec03e84f1b537bd1c7e20fb3c6f0fd2e297e00b985b70b8b258d6928c9c16308	linux-nvidia	basalt,venv:basalt
 hosts	bigmoeonedge	BigMoeOnEdge	Install, update, manage service, and benchmark BigMoeOnEdge (Strata fork, MoE streaming)	plugins/hosts/bigmoeonedge.sh	0e12eeb69ecd788d6ec810fdd5638df0a00b0bb8f43b48d153c8a24341085aba	all	bmoe-server,venv:bmoe-server
-hosts	_common	_common		plugins/hosts/_common.sh	02227041e1730fafbb038ffcd8dd1eeca82808a80954981c097a18be4652c0c9	all	
 hosts	exo	exo	Install, update, manage service, and benchmark exo distributed cluster server	plugins/hosts/exo.sh	c302730b3d39e46d437e0f1359912ba6e96095a8d6677d3de2fb9988d406bcb6	all	exo,venv:exo
 hosts	ik-llamacpp	ik_llama.cpp	Install, update, manage service, and benchmark ik_llama.cpp (CPU/hybrid MoE)	plugins/hosts/ik-llamacpp.sh	41b43a314e7b0633940d0d56e65a96f8080535058cbbe91cb57704a6cd5ba618	all	none
 hosts	ktransformers	KTransformers	Install, update, manage service, and benchmark KTransformers hybrid MoE server	plugins/hosts/ktransformers.sh	6a98e088a60d3d571043f1e277d3438ee7bd6030640778afe0825e8ae6e9fc02	linux	ktransformers,venv:ktransformers
