@@ -38,6 +38,14 @@
 
 When a supported server is detected running inside a Docker or Podman container (without a native host binary), its status displays `[INSTALLED]` (`running (docker)`) and its manager page exposes **Run benchmark** and **Check latest upstream release** instead of native install/service actions.
 
+## Preset Switching (Strata & Supported Forks)
+
+**Strata** (`strata`) and config-preset-capable Strata forks (**Adamant**, **Basalt**, and **PolyStrata**) expose a **Switch preset** option when installed:
+- Lists saved/available presets (`strata launch --list-presets` / `~/.config/strata/launch-presets/*.json` for Strata; `*.json` config presets in the host's prefix/config directories for Adamant, Basalt, and PolyStrata).
+- Prompts whether to start the selected preset automatically with the server's system service:
+  - **Confirm:** creates and starts the service if none exists yet, or updates the existing service and restarts it if running (or starts it if stopped).
+  - **Decline:** leaves the service configuration untouched, stops the service if running, and launches the server directly with the selected preset without using the service.
+
 ## CLI Usage
 
 ```bash

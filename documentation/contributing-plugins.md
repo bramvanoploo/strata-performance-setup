@@ -63,9 +63,9 @@ plugins/
 
 | ID | Host | Platforms | Capabilities |
 | :--- | :--- | :--- | :--- |
-| `strata` | Strata | `all` | Install/build/update, `systemd`/`launchd` service, live stats, `strata bench` |
-| `adamant` | Adamant | `linux-nvidia` | Install/service, live stats, OpenAI bench (NVIDIA Ada/Ampere fork) |
-| `basalt` | Basalt | `linux-nvidia` | Install/service, release check, live stats, OpenAI bench (NVIDIA Blackwell fork) |
+| `strata` | Strata | `all` | Install/build/update, `systemd`/`launchd` service, preset switching, live stats, `strata bench` |
+| `adamant` | Adamant | `linux-nvidia` | Install/service, preset switching, live stats, OpenAI bench (NVIDIA Ada/Ampere fork) |
+| `basalt` | Basalt | `linux-nvidia` | Install/service, preset switching, release check, live stats, OpenAI bench (NVIDIA Blackwell fork) |
 | `bigmoeonedge` | BigMoeOnEdge | `all` | Install/service, release check, live stats, OpenAI bench (MoE streaming Strata fork) |
 | `exo` | exo | `all` | Install/service, release check, live stats, OpenAI bench (distributed cluster) |
 | `ik-llamacpp` | ik_llama.cpp | `all` | Install/service, live stats, `llama-bench`/OpenAI bench (CPU/hybrid MoE) |
@@ -77,7 +77,7 @@ plugins/
 | `mlx-lm` | MLX LM | `macos-arm64` | `uv`/`pip` venv, `mlx-lm` `launchd` service, release check, `mlx_lm.benchmark`/OpenAI bench |
 | `ollama` | Ollama | `all` | Installer/`brew`, `ollama.service`, release check, `/api/ps` stats, OpenAI bench |
 | `openvino` | OpenVINO | `linux` | Install/service, release check, live stats, OpenAI bench (Intel NPU/GPU/CPU) |
-| `polystrata` | PolyStrata | `all` | Install/service, release check, live stats, OpenAI bench (multi-engine Strata fork) |
+| `polystrata` | PolyStrata | `all` | Install/service, preset switching, release check, live stats, OpenAI bench (multi-engine Strata fork) |
 | `sglang` | SGLang | `linux` | `uv`/`pip` venv, `sglang.service`, release check, `/health` stats, OpenAI bench |
 | `tabbyapi` | TabbyAPI | `linux-gpu` | Install/service, release check, live stats, OpenAI bench (ExLlamaV2/V3) |
 | `tensorrt-llm` | TensorRT-LLM | `linux-nvidia` | Install/service, release check, live stats, OpenAI bench (`trtllm-serve`) |

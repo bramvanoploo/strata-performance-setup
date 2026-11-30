@@ -207,6 +207,7 @@ _macos_prompt_exclude_dirs() {
   if [[ -n "$extra_dir" ]]; then
     extra_dir="${extra_dir%\"}"; extra_dir="${extra_dir#\"}"
     extra_dir="${extra_dir%\'}"; extra_dir="${extra_dir#\'}"
+    # shellcheck disable=SC2088
     if [[ "$extra_dir" == "~" ]]; then
       extra_dir="$TARGET_HOME"
     elif [[ "$extra_dir" == "~/"* ]]; then

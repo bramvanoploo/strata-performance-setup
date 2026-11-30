@@ -153,6 +153,25 @@ _adamant_dispatch() {
       [[ -f "${pfx}/basalt_config.json" ]] && cmd="${q_bin} serve --config $(_host_shell_quote "${pfx}/basalt_config.json")"
       _host_manage_service_action "Adamant" "adamant.service" "Adamant LLM Inference Server" "$cmd" "$pfx"
       ;;
+    preset)
+      local pfx q_bin
+      pfx="$(_adamant_prefix)"
+      q_bin="$(_host_shell_quote "$ADAMANT_BIN")"
+      _host_switch_config_preset \
+        --name "Adamant" \
+        --unit "adamant.service" \
+        --desc "Adamant LLM Inference Server" \
+        --proc-re 'hosts/adamant/build/bin/basalt|(^|/)adamant[[:space:]]+serve' \
+        --work-dir "$pfx" \
+        --cmd-template "${q_bin} serve --config {CONFIG}" \
+        --url "$ADAMANT_URL" \
+        --log-file "${pfx}/adamant.log" \
+        --dir "$pfx" \
+        --dir "${pfx}/presets" \
+        --dir "${pfx}/configs" \
+        --dir "${TARGET_HOME:-$HOME}/.config/adamant" \
+        --dir "${TARGET_HOME:-$HOME}/.config/adamant/presets"
+      ;;
     bench)
       _host_openai_bench "Adamant" "$ADAMANT_URL"
       ;;
@@ -176,5 +195,6 @@ adamant_open() {
     --url "$ADAMANT_URL" \
     --url-var "ADAMANT_URL" \
     --is-running "_adamant_running" \
-    --dispatch "_adamant_dispatch"
+    --dispatch "_adamant_dispatch" \
+    --has-presets true
 }

@@ -158,7 +158,12 @@ status_intel_compute_stack() {
   for p in $(intel_compute_pkgs); do pkg_installed "$p" || return 1; done
 }
 explain_intel_compute_stack() { echo -e "Impact:\n  Installs the Intel compute runtime and Level Zero loader ($(intel_compute_pkgs)).\n  Without them SYCL/OpenCL inference cannot use the Intel GPU and silently falls back to the CPU."; }
-apply_intel_compute_stack() { prompt_install_deps repo $(intel_compute_pkgs) || return 0; }
+apply_intel_compute_stack() {
+  local -a pkgs=()
+  read -ra pkgs <<< "$(intel_compute_pkgs)"
+  (( ${#pkgs[@]} > 0 )) || return 0
+  prompt_install_deps repo "${pkgs[@]}" || return 0
+}
 revert_intel_compute_stack() { echo -e "${C_YELLOW}Compute runtime packages are shared libraries and are kept installed.${C_RESET}"; }
 
 applicable_intel_pcore_pinning() {

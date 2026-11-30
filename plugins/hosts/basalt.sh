@@ -183,6 +183,25 @@ _basalt_dispatch() {
       [[ -f "${pfx}/basalt_config.json" ]] && cmd="${q_bin} serve --config $(_host_shell_quote "${pfx}/basalt_config.json")"
       _host_manage_service_action "Basalt" "basalt.service" "Basalt LLM Inference Server" "$cmd" "$pfx"
       ;;
+    preset)
+      local pfx q_bin
+      pfx="$(_basalt_prefix)"
+      q_bin="$(_host_shell_quote "$BASALT_BIN")"
+      _host_switch_config_preset \
+        --name "Basalt" \
+        --unit "basalt.service" \
+        --desc "Basalt LLM Inference Server" \
+        --proc-re 'hosts/basalt/(build/)?bin/basalt|(^|/)basalt[[:space:]]+serve' \
+        --work-dir "$pfx" \
+        --cmd-template "${q_bin} serve --config {CONFIG}" \
+        --url "$BASALT_URL" \
+        --log-file "${pfx}/basalt.log" \
+        --dir "$pfx" \
+        --dir "${pfx}/presets" \
+        --dir "${pfx}/configs" \
+        --dir "${TARGET_HOME:-$HOME}/.config/basalt" \
+        --dir "${TARGET_HOME:-$HOME}/.config/basalt/presets"
+      ;;
     bench)
       _host_openai_bench "Basalt" "$BASALT_URL"
       ;;
@@ -206,5 +225,6 @@ basalt_open() {
     --url "$BASALT_URL" \
     --url-var "BASALT_URL" \
     --is-running "_basalt_running" \
-    --dispatch "_basalt_dispatch"
+    --dispatch "_basalt_dispatch" \
+    --has-presets true
 }

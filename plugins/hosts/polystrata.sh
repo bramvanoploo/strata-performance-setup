@@ -160,6 +160,35 @@ _polystrata_dispatch() {
           "${q_py} serve --port ${POLYSTRATA_PORT}" "${TARGET_HOME:-$HOME}"
       fi
       ;;
+    preset)
+      local pfx src_dir q_py q_srv work_dir cmd_tmpl
+      pfx="$(_polystrata_prefix)"
+      src_dir="${pfx}/src"
+      q_py="$(_host_shell_quote "$POLYSTRATA_BIN")"
+      if [[ -f "${src_dir}/terminal/serve/server.py" ]]; then
+        q_srv="$(_host_shell_quote "${src_dir}/terminal/serve/server.py")"
+        work_dir="${src_dir}/terminal"
+        cmd_tmpl="${q_py} ${q_srv} --config {CONFIG} --port ${POLYSTRATA_PORT}"
+      else
+        work_dir="${TARGET_HOME:-$HOME}"
+        cmd_tmpl="${q_py} serve --config {CONFIG} --port ${POLYSTRATA_PORT}"
+      fi
+      _host_switch_config_preset \
+        --name "PolyStrata" \
+        --unit "polystrata.service" \
+        --desc "PolyStrata LLM Server" \
+        --proc-re 'polystrata|strata-poly|serve/server\.py' \
+        --work-dir "$work_dir" \
+        --cmd-template "$cmd_tmpl" \
+        --url "$POLYSTRATA_URL" \
+        --log-file "${pfx}/polystrata.log" \
+        --dir "$src_dir" \
+        --dir "${src_dir}/terminal" \
+        --dir "$pfx" \
+        --dir "${pfx}/presets" \
+        --dir "${TARGET_HOME:-$HOME}/.config/polystrata" \
+        --dir "${TARGET_HOME:-$HOME}/.config/strata/launch-presets"
+      ;;
     bench)
       _host_openai_bench "PolyStrata" "$POLYSTRATA_URL"
       ;;
@@ -183,5 +212,6 @@ polystrata_open() {
     --url "$POLYSTRATA_URL" \
     --url-var "POLYSTRATA_URL" \
     --is-running "_polystrata_running" \
-    --dispatch "_polystrata_dispatch"
+    --dispatch "_polystrata_dispatch" \
+    --has-presets true
 }

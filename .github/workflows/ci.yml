@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: Lint & Registry Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bash syntax check
+        run: |
+          bash -n strata-performance-setup.sh
+          for f in scripts/*.sh tests/*.sh plugins/hosts/*.sh plugins/tweaks/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: ShellCheck
+        run: |
+          shellcheck --severity=warning -e SC1090,SC1091,SC2034,SC2154 \
+            strata-performance-setup.sh \
+            scripts/*.sh \
+            tests/*.sh \
+            plugins/hosts/*.sh \
+            plugins/tweaks/*.sh
+
+      - name: Verify plugin registry is up to date
+        run: |
+          ./scripts/gen-registry.sh
+          git diff --exit-code plugins/registry.tsv
+
+  test:
+    name: Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run test suite
+        run: ./tests/test_strata_setup.sh
+
+      - name: Run TUI E2E tests
+        run: ./tests/test_tui_e2e.sh

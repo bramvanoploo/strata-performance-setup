@@ -168,7 +168,8 @@ title_nvidia_power_limit() {
   local idxs=()
   mapfile -t idxs < <(nvidia_tunable_pl_indices)
   if (( ${#idxs[@]} == 1 )); then
-    local i="${idxs[0]}" from_w="${NVIDIA_GPU_DEF_PL[$i]}"
+    local i="${idxs[0]}"
+    local from_w="${NVIDIA_GPU_DEF_PL[$i]}"
     [[ -n "${NVIDIA_GPU_CUR_PL[$i]}" && "${NVIDIA_GPU_CUR_PL[$i]}" -lt "${NVIDIA_GPU_DEF_PL[$i]}" ]] && from_w="${NVIDIA_GPU_CUR_PL[$i]}"
     echo "NVIDIA Persistent Max GPU Power Limit (${from_w}W -> ${NVIDIA_GPU_MAX_PL[$i]}W, headroom only)"
   else
@@ -620,6 +621,7 @@ apply_nvidia_pstate() {
       local bdir nvml_inc
       nvml_inc="$(_find_nvml_include_dir)"
       bdir="$(mktemp -d /tmp/nvidia-pstated.XXXXXX)"
+      # shellcheck disable=SC2064
       trap "rm -rf $(printf '%q' "$bdir")" RETURN
       [[ $EUID -eq 0 && "$TARGET_USER" != "root" ]] && chown "$TARGET_USER" "$bdir" 2>/dev/null || true
       echo -e "${C_CYAN}Building sasha0552/nvidia-pstated from source...${C_RESET}"
