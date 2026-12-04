@@ -72,6 +72,12 @@ tabbyapi_live_stats() {
   _host_std_live_stats "TabbyAPI" "$TABBYAPI_BIN" "$TABBYAPI_URL" "$running"
 }
 
+tabbyapi_running_summary() {
+  local running=false
+  _tabbyapi_running && running=true
+  _host_std_running_summary "TabbyAPI" "$TABBYAPI_URL" "$running" false
+}
+
 tabbyapi_table_status() {
   local running=false
   _tabbyapi_running && running=true

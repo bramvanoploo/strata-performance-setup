@@ -580,6 +580,53 @@ _host_std_live_stats() {
   LIVE_STAT_LINES+=("$(printf "  %-10s %b" "${label}:" "$st")")
 }
 
+_host_detect_running_preset() {
+  local proc_pat="$1" unit="${2:-}" cmdline=""
+  if [[ -n "$proc_pat" ]]; then
+    cmdline="$(ps -eo args= 2>/dev/null | grep -E "$proc_pat" | grep -v grep | head -n1 || true)"
+  fi
+  if [[ -z "$cmdline" && -n "$unit" ]] && [[ "${HAS_SYSTEMD:-false}" == true ]] && service_installed "$unit" 2>/dev/null; then
+    cmdline="$(systemctl cat "$unit" 2>/dev/null || true)"
+  fi
+  [[ -n "$cmdline" ]] || return 0
+  if [[ "$cmdline" =~ --preset[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  elif [[ "$cmdline" =~ --config[[:space:]=]+[\"\']?([^[:space:]\"\']+\.json) ]]; then
+    basename "${BASH_REMATCH[1]}" .json
+  fi
+}
+
+_host_std_running_summary() {
+  local label="$1" url="$2" running="$3" multi_model="${4:-false}" models="${5:-}" preset="${6:-}"
+  [[ "$running" == true ]] || return 0
+  if [[ -z "$models" && -n "$url" ]]; then
+    models="$(_host_openai_models "$url" || true)"
+  fi
+  local disp=""
+  if [[ "$multi_model" == true ]]; then
+    if [[ -n "$models" ]]; then
+      disp="${models//,/, }"
+      disp="${disp//,  /, }"
+      disp="${C_GREEN}${disp}${C_RESET}"
+    else
+      disp="${C_DIM}running (no model loaded)${C_RESET}"
+    fi
+  else
+    local one_model=""
+    [[ -n "$models" ]] && one_model="${models%%,*}"
+    if [[ -n "$one_model" && -n "$preset" ]]; then
+      disp="${C_GREEN}${one_model}${C_RESET} ${C_DIM}(preset: ${preset})${C_RESET}"
+    elif [[ -n "$one_model" ]]; then
+      disp="${C_GREEN}${one_model}${C_RESET}"
+    elif [[ -n "$preset" ]]; then
+      disp="${C_GREEN}preset: ${preset}${C_RESET}"
+    else
+      disp="${C_GREEN}running${C_RESET}"
+    fi
+  fi
+  printf "%-14s %b\n" "${label}:" "$disp"
+}
+
 _host_std_table_status() {
   local installed_val="$1" docker="$2" running="$3" unit="$4"
   local inst=false svc="not installed"
@@ -1170,14 +1217,14 @@ _host_run_options_page() {
 
 declare -gA _HOST_VP_TAG=() _HOST_VP_NAME=() _HOST_VP_BIN_NAME=() _HOST_VP_PIP_PKG=() _HOST_VP_PKG_SPEC=()
 declare -gA _HOST_VP_REPO=() _HOST_VP_PORT=() _HOST_VP_URL=() _HOST_VP_HEALTH=() _HOST_VP_DOCKER_PAT=()
-declare -gA _HOST_VP_SVC_DESC=() _HOST_VP_SVC_ARGS=() _HOST_VP_MODEL_PROMPT=() _HOST_VP_LIVE_LABEL=()
+declare -gA _HOST_VP_SVC_DESC=() _HOST_VP_SVC_ARGS=() _HOST_VP_MODEL_PROMPT=() _HOST_VP_LIVE_LABEL=() _HOST_VP_MULTI_MODEL=()
 declare -gA _HOST_VP_BIN=() _HOST_VP_VER=() _HOST_VP_DOCKER=() _HOST_VP_SRC=()
 declare -gA _HOST_VP_RUN=() _HOST_VP_RUN_TS=() _HOST_MODELS_CACHE=() _HOST_MODELS_TS=()
 _HOST_VP_ACTIVE_ID="" _HOST_VP_CUR_BIN="" _HOST_VP_CUR_VER="" _HOST_VP_CUR_DOCKER="" _HOST_VP_CUR_SRC="" _HOST_VP_CUR_URL=""
 
 _host_vp_setup() {
   local id="" tag="" name="" bin_name="" pip_pkg="" pkg_spec="" repo="" port="8000" health="/v1/models"
-  local docker_pat="" svc_desc="" svc_args="" model_prompt="" live_label=""
+  local docker_pat="" svc_desc="" svc_args="" model_prompt="" live_label="" multi_model="false"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --id) id="$2"; shift 2 ;;
@@ -1194,6 +1241,7 @@ _host_vp_setup() {
       --svc-args) svc_args="$2"; shift 2 ;;
       --model-prompt) model_prompt="$2"; shift 2 ;;
       --live-label) live_label="$2"; shift 2 ;;
+      --multi-model) multi_model="$2"; shift 2 ;;
       *) shift ;;
     esac
   done
@@ -1212,6 +1260,7 @@ _host_vp_setup() {
   _HOST_VP_SVC_ARGS[$id]="$svc_args"
   _HOST_VP_MODEL_PROMPT[$id]="$model_prompt"
   _HOST_VP_LIVE_LABEL[$id]="${live_label:-$name}"
+  _HOST_VP_MULTI_MODEL[$id]="$multi_model"
 }
 
 _host_vp_refresh() {
@@ -1290,6 +1339,12 @@ _host_vp_live_stats() {
   local id="$1" running=false
   _host_vp_running "$id" && running=true
   _host_std_live_stats "${_HOST_VP_LIVE_LABEL[$id]}" "${_HOST_VP_BIN[$id]:-}" "${_HOST_VP_URL[$id]}" "$running"
+}
+
+_host_vp_running_summary() {
+  local id="$1" running=false
+  _host_vp_running "$id" && running=true
+  _host_std_running_summary "${_HOST_VP_LIVE_LABEL[$id]}" "${_HOST_VP_URL[$id]}" "$running" "${_HOST_VP_MULTI_MODEL[$id]:-false}"
 }
 
 _host_vp_table_status() {

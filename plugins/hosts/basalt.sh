@@ -101,6 +101,15 @@ basalt_live_stats() {
   _host_std_live_stats "Basalt" "$BASALT_BIN" "$BASALT_URL" "$running"
 }
 
+basalt_running_summary() {
+  local running=false preset=""
+  if _basalt_running; then
+    running=true
+    preset="$(_host_detect_running_preset 'hosts/basalt/(build/)?bin/basalt|(^|/)basalt[[:space:]]+serve' "basalt.service")"
+  fi
+  _host_std_running_summary "Basalt" "$BASALT_URL" "$running" false "" "$preset"
+}
+
 basalt_table_status() {
   local running=false
   _basalt_running && running=true

@@ -92,6 +92,12 @@ ik-llamacpp_live_stats() {
   _host_std_live_stats "ik_llama" "$IK_LLAMACPP_BIN" "$IK_LLAMACPP_URL" "$running"
 }
 
+ik-llamacpp_running_summary() {
+  local running=false
+  _ik_llamacpp_running && running=true
+  _host_std_running_summary "ik_llama" "$IK_LLAMACPP_URL" "$running" false
+}
+
 ik-llamacpp_table_status() {
   local running=false
   _ik_llamacpp_running && running=true

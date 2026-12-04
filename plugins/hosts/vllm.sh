@@ -25,6 +25,7 @@ vllm_init() { _host_vp_refresh "vllm"; }
 vllm_menu_row() { _host_vp_menu_row "vllm" "${1:-false}"; }
 vllm_check_summary() { _host_vp_check_summary "vllm"; }
 vllm_live_stats() { _host_vp_live_stats "vllm"; }
+vllm_running_summary() { _host_vp_running_summary "vllm"; }
 vllm_table_status() { _host_vp_table_status "vllm"; }
 vllm_check_update() { _host_vp_check_update "vllm"; }
 vllm_update() { _host_vp_dispatch "vllm" update; }

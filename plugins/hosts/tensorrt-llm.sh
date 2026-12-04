@@ -27,6 +27,7 @@ tensorrt-llm_init() { _host_vp_refresh "tensorrt-llm"; }
 tensorrt-llm_menu_row() { _host_vp_menu_row "tensorrt-llm" "${1:-false}"; }
 tensorrt-llm_check_summary() { _host_vp_check_summary "tensorrt-llm"; }
 tensorrt-llm_live_stats() { _host_vp_live_stats "tensorrt-llm"; }
+tensorrt-llm_running_summary() { _host_vp_running_summary "tensorrt-llm"; }
 tensorrt-llm_table_status() { _host_vp_table_status "tensorrt-llm"; }
 tensorrt-llm_check_update() { _host_vp_check_update "tensorrt-llm"; }
 tensorrt-llm_update() { _host_vp_dispatch "tensorrt-llm" update; }

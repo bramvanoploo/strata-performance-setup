@@ -55,6 +55,7 @@ plugins/
    - `<id>_open()` — Render and handle your interactive TUI subpage.
 6. Implement optional hooks as needed:
    - `<id>_live_stats()` — Populate `LIVE_STAT_LINES` / `LIVE_COMPACT_STRATA` for `[STATS]`.
+   - `<id>_running_summary()` — Print a 1-line summary when currently running (shown on Index above `[STATS]`).
    - `<id>_check_summary()` — Print summary lines for `--check` / `[c]`.
    - `<id>_hw_warnings()` — Print hardware compatibility warnings on the Inference Servers page.
    - `<id>_cleanup()` — Stop background pollers on exit.

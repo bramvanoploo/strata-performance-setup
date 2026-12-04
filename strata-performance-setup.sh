@@ -158,7 +158,7 @@ STRATA_UPDATE_AVAILABLE=false STRATA_UPDATE_SUMMARY="" STRATA_UPDATE_CACHE_FILE=
 UNIT_FILES_CACHE=""
 declare -A PKG_AVAIL_CACHE PKG_INST_CACHE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.11.2"
+SCRIPT_VERSION="1.11.3"
 PLUGIN_BASE_URL="${STRATA_PLUGIN_BASE_URL:-https://raw.githubusercontent.com/bramvanoploo/strata-performance-setup/main}"
 if [[ -n "${STRATA_PLUGIN_CACHE_DIR:-}" ]]; then
   PLUGIN_CACHE_DIR="$STRATA_PLUGIN_CACHE_DIR"
@@ -5076,6 +5076,23 @@ print_header() {
   if [[ "$hdr_mode" == "toggle" ]]; then
     LIVE_STATS_COUNT=0
     LIVE_STAT_LINES=()
+    if [[ "$NO_PLUGINS" != true ]]; then
+      local -a _running_srv_lines=()
+      local _rs_line=""
+      while IFS= read -r _rs_line; do
+        [[ -n "$_rs_line" ]] && _running_srv_lines+=("$_rs_line")
+      done < <(run_host_hook running_summary)
+      if (( ${#_running_srv_lines[@]} > 0 )); then
+        echo ""
+        echo -e "${C_BOLD}Running Inference Servers:${C_RESET}"
+        for _rs_line in "${_running_srv_lines[@]}"; do
+          printf "  %s\n" "$(truncate_ansi_col "$_rs_line" "$(( _rule_w - 2 ))")"
+        done
+        echo ""
+        printf -v _hdr_rule "%*s" "$_rule_w" ""
+        echo -e "${C_DIM}${_hdr_rule// /─}${C_RESET}"
+      fi
+    fi
     echo ""
     local _tgl_sel=false
     (( INDEX_SELECTED == 0 )) && _tgl_sel=true
@@ -6032,6 +6049,14 @@ STRATA_PAGE_SELECTED=0
 
 show_index() {
   discover_host_plugins
+  if [[ "$NO_PLUGINS" != true ]]; then
+    local _idx_pid
+    for _idx_pid in "${AVAILABLE_HOST_PLUGINS[@]}"; do
+      if [[ -z "${HOST_PLUGIN_LOADED[$_idx_pid]:-}" ]]; then
+        load_plugin hosts "$_idx_pid" >/dev/null 2>&1 || true
+      fi
+    done
+  fi
   while true; do
     declare -F refresh_strata_bin >/dev/null 2>&1 && refresh_strata_bin
     build_active_steps

@@ -65,6 +65,12 @@ llamacpp_live_stats() {
   _host_std_live_stats "llama.cpp" "$LLAMACPP_BIN" "$LLAMACPP_URL" "$running"
 }
 
+llamacpp_running_summary() {
+  local running=false
+  _llamacpp_running && running=true
+  _host_std_running_summary "llama.cpp" "$LLAMACPP_URL" "$running" false
+}
+
 llamacpp_table_status() {
   local running=false
   _llamacpp_running && running=true

@@ -26,6 +26,7 @@ sglang_init() { _host_vp_refresh "sglang"; }
 sglang_menu_row() { _host_vp_menu_row "sglang" "${1:-false}"; }
 sglang_check_summary() { _host_vp_check_summary "sglang"; }
 sglang_live_stats() { _host_vp_live_stats "sglang"; }
+sglang_running_summary() { _host_vp_running_summary "sglang"; }
 sglang_table_status() { _host_vp_table_status "sglang"; }
 sglang_check_update() { _host_vp_check_update "sglang"; }
 sglang_update() { _host_vp_dispatch "sglang" update; }
