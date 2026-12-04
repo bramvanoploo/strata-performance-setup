@@ -97,6 +97,15 @@ adamant_live_stats() {
   _host_std_live_stats "Adamant" "$ADAMANT_BIN" "$ADAMANT_URL" "$running"
 }
 
+adamant_running_summary() {
+  local running=false preset=""
+  if _adamant_running; then
+    running=true
+    preset="$(_host_detect_running_preset 'hosts/adamant/build/bin/basalt|(^|/)adamant[[:space:]]+serve' "adamant.service")"
+  fi
+  _host_std_running_summary "Adamant" "$ADAMANT_URL" "$running" false "" "$preset"
+}
+
 adamant_table_status() {
   local running=false
   _adamant_running && running=true

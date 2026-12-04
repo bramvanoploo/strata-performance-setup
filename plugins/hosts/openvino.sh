@@ -153,6 +153,12 @@ openvino_live_stats() {
   _host_std_live_stats "OpenVINO" "$OPENVINO_BIN" "$OPENVINO_URL" "$running"
 }
 
+openvino_running_summary() {
+  local running=false
+  _openvino_running && running=true
+  _host_std_running_summary "OpenVINO" "$OPENVINO_URL" "$running" true
+}
+
 openvino_table_status() {
   local running=false
   _openvino_running && running=true

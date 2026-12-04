@@ -44,6 +44,9 @@ example_open() {
 # Append live status lines to LIVE_STAT_LINES / LIVE_COMPACT_STRATA on [STATS] view:
 # example_live_stats() { :; }
 
+# Print a single summary line if currently running (shown on Index above [STATS]):
+# example_running_summary() { :; }
+
 # Print summary lines during `--check` / [c] Check Summary:
 # example_check_summary() { echo "  Example:  not installed"; }
 

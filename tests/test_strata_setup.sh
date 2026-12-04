@@ -1324,6 +1324,75 @@ EOF
   assert_contains "$(_polystrata_dispatch preset)" "--unit polystrata.service" "_polystrata_dispatch preset invokes _host_switch_config_preset"
 )
 
+# 23. Running inference servers summary on Index page
+(
+  source "${REPO_ROOT}/strata-performance-setup.sh"
+  source "${REPO_ROOT}/plugins/hosts/_common.sh"
+
+  # Single-model server: shows only first model + preset when available
+  single_out="$(_host_std_running_summary "Strata" "http://127.0.0.1:8080" true false "qwen3-32b,alias-model" "fast-qwen")"
+  assert_contains "$single_out" "Strata:" "_host_std_running_summary prints server label"
+  assert_contains "$single_out" "qwen3-32b" "_host_std_running_summary shows serving model"
+  assert_not_contains "$single_out" "alias-model" "_host_std_running_summary hides extra models for single-model server"
+  assert_contains "$single_out" "(preset: fast-qwen)" "_host_std_running_summary shows preset name for single-model server"
+
+  # Single-model server with preset only (no model string)
+  preset_only_out="$(_host_std_running_summary "Basalt" "" true false "" "my-basalt")"
+  assert_contains "$preset_only_out" "preset: my-basalt" "_host_std_running_summary shows preset when model unavailable"
+
+  # Multi-model server: shows all models comma-separated
+  multi_out="$(_host_std_running_summary "Ollama" "http://127.0.0.1:11434" true true "llama3.2:latest,qwen2.5:7b")"
+  assert_contains "$multi_out" "llama3.2:latest, qwen2.5:7b" "_host_std_running_summary shows all models for multi-model server"
+
+  # Multi-model server with no loaded models
+  multi_idle_out="$(_host_std_running_summary "Ollama" "http://127.0.0.1:11434" true true "")"
+  assert_contains "$multi_idle_out" "running (no model loaded)" "_host_std_running_summary shows no-model-loaded for idle multi-model server"
+
+  # Stopped server outputs nothing
+  stopped_out="$(_host_std_running_summary "vLLM" "http://127.0.0.1:8000" false false "some-model")"
+  assert_eq "$stopped_out" "" "_host_std_running_summary emits nothing when stopped"
+
+  # _host_detect_running_preset parses --config and --preset from ps/systemd
+  ps() { echo "/usr/local/bin/basalt serve --config /home/u/.config/basalt/presets/qwen-fast.json --port 8080"; }
+  assert_eq "$(_host_detect_running_preset "basalt" "")" "qwen-fast" "_host_detect_running_preset extracts --config json basename"
+  ps() { echo "/usr/local/bin/strata launch --preset alpha-70b --no-tui"; }
+  assert_eq "$(_host_detect_running_preset "strata" "")" "alpha-70b" "_host_detect_running_preset extracts --preset value"
+  unset -f ps
+
+  # print_header toggle renders Running Inference Servers above [STATS]
+  LOADED_HOST_PLUGINS=("mockhost")
+  mockhost_running_summary() {
+    echo "MockHost:      Qwen3-8B (preset: dev)"
+  }
+  NO_PLUGINS=false
+  AVAILABLE_HOST_PLUGINS=("mockhost")
+  hdr_toggle="$(print_header toggle)"
+  assert_contains "$hdr_toggle" "Running Inference Servers:" "print_header toggle shows Running Inference Servers heading"
+  assert_contains "$hdr_toggle" "MockHost:      Qwen3-8B (preset: dev)" "print_header toggle shows running server summary"
+  # Verify Running Inference Servers and separator appear before [STATS]
+  pos_srv="${hdr_toggle%%Running Inference Servers:*}"
+  pos_stats="${hdr_toggle%%\[STATS\]*}"
+  (( ${#pos_srv} < ${#pos_stats} )) && pass "Running Inference Servers appears above [STATS]" || fail "Running Inference Servers should appear above [STATS]"
+  between_srv_stats="${hdr_toggle#*"MockHost:      Qwen3-8B (preset: dev)"}"
+  between_srv_stats="${between_srv_stats%%\[STATS\]*}"
+  assert_contains "$between_srv_stats" "────" "print_header toggle renders horizontal separator between running servers and [STATS]"
+
+  # When no servers are running, heading is omitted
+  mockhost_running_summary() { :; }
+  hdr_none="$(print_header toggle)"
+  assert_not_contains "$hdr_none" "Running Inference Servers:" "print_header toggle omits heading when no servers are running"
+
+  # Ollama running with no loaded models must NOT fall back to /v1/models on disk
+  set +e
+  source "${REPO_ROOT}/plugins/hosts/ollama.sh"
+  _ollama_running() { return 0; }
+  _ollama_loaded_models() { echo ""; }
+  _host_openai_models() { echo "pulled-on-disk-model"; }
+  ol_idle="$(ollama_running_summary)"
+  assert_contains "$ol_idle" "running (no model loaded)" "ollama_running_summary reports no model loaded when /api/ps is empty"
+  assert_not_contains "$ol_idle" "pulled-on-disk-model" "ollama_running_summary does not fall back to /v1/models"
+)
+
 PASS="$(grep -c '^P$' "$RESULTS_FILE" || true)"
 FAIL="$(grep -c '^F$' "$RESULTS_FILE" || true)"
 echo ""

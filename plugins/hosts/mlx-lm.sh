@@ -58,6 +58,12 @@ mlx-lm_live_stats() {
   _host_std_live_stats "MLX LM" "$MLX_LM_BIN" "$MLX_LM_URL" "$running"
 }
 
+mlx-lm_running_summary() {
+  local running=false
+  _mlx_lm_running && running=true
+  _host_std_running_summary "MLX LM" "$MLX_LM_URL" "$running" false
+}
+
 mlx-lm_table_status() {
   local running=false
   _mlx_lm_running && running=true

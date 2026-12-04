@@ -26,6 +26,7 @@ ktransformers_init() { _host_vp_refresh "ktransformers"; }
 ktransformers_menu_row() { _host_vp_menu_row "ktransformers" "${1:-false}"; }
 ktransformers_check_summary() { _host_vp_check_summary "ktransformers"; }
 ktransformers_live_stats() { _host_vp_live_stats "ktransformers"; }
+ktransformers_running_summary() { _host_vp_running_summary "ktransformers"; }
 ktransformers_table_status() { _host_vp_table_status "ktransformers"; }
 ktransformers_check_update() { _host_vp_check_update "ktransformers"; }
 ktransformers_update() { _host_vp_dispatch "ktransformers" update; }

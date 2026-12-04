@@ -103,6 +103,12 @@ bigmoeonedge_live_stats() {
   _host_std_live_stats "BigMoeOnEdge" "$BIGMOEONEDGE_BIN" "$BIGMOEONEDGE_URL" "$running"
 }
 
+bigmoeonedge_running_summary() {
+  local running=false
+  _bigmoeonedge_running && running=true
+  _host_std_running_summary "BigMoeOnEdge" "$BIGMOEONEDGE_URL" "$running" false
+}
+
 bigmoeonedge_table_status() {
   local running=false
   _bigmoeonedge_running && running=true

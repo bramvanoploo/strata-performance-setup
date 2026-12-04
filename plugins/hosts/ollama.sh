@@ -83,6 +83,15 @@ ollama_live_stats() {
   _host_std_live_stats "Ollama" "$OLLAMA_BIN" "$OLLAMA_URL" "$running" "$models"
 }
 
+ollama_running_summary() {
+  local running=false models=""
+  if _ollama_running; then
+    running=true
+    models="$(_ollama_loaded_models)"
+  fi
+  _host_std_running_summary "Ollama" "" "$running" true "$models"
+}
+
 ollama_table_status() {
   local running=false
   _ollama_running && running=true

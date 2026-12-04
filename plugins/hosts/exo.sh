@@ -70,6 +70,12 @@ exo_live_stats() {
   _host_std_live_stats "exo" "$EXO_BIN" "$EXO_URL" "$running"
 }
 
+exo_running_summary() {
+  local running=false
+  _exo_running && running=true
+  _host_std_running_summary "exo" "$EXO_URL" "$running" true
+}
+
 exo_table_status() {
   local running=false
   _exo_running && running=true

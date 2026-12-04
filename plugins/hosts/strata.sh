@@ -38,6 +38,17 @@ strata_live_stats() {
   collect_strata_stats_lines
 }
 
+strata_running_summary() {
+  refresh_strata_running
+  [[ -n "$STRATA_RUNNING_PRESET" || -n "$STRATA_RUNNING_URL" ]] || return 0
+  local model="" _live_s="" _avg_s="" parsed=""
+  parsed="$(_strata_fetch_metrics || true)"
+  if [[ -n "$parsed" ]]; then
+    IFS='|' read -r model _live_s _avg_s <<< "$parsed"
+  fi
+  _host_std_running_summary "Strata" "$STRATA_RUNNING_URL" true false "$model" "$STRATA_RUNNING_PRESET"
+}
+
 strata_table_status() {
   local inst=false svc="not installed"
   if [[ -n "$STRATA_BIN" || -n "$STRATA_DOCKER_CONTAINER" ]]; then
@@ -3026,6 +3037,42 @@ run_strata_option() {
   done
 }
 
+_strata_fetch_metrics() {
+  [[ -n "$STRATA_RUNNING_URL" ]] || return 0
+  (command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1) || return 0
+  has_working_python3 || return 0
+  local m_json hdr=()
+  [[ -n "${STRATA_API_KEY:-}" ]] && hdr=("Authorization: Bearer ${STRATA_API_KEY}" "X-API-Key: ${STRATA_API_KEY}")
+  m_json="$(_host_http_get "${STRATA_RUNNING_URL}/metrics" 1 ${hdr[@]+"${hdr[@]}"})"
+  [[ -n "$m_json" ]] || return 0
+  python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(0)
+model = (d.get("engine") or {}).get("model") or ""
+live = d.get("live") or {}
+state = live.get("state") or "idle"
+ltok = live.get("tok_s")
+if ltok is not None and isinstance(ltok, (int, float)):
+    live_s = f"{ltok:.1f} tok/s ({state})"
+else:
+    live_s = f"0.0 tok/s ({state})"
+tot = d.get("totals") or {}
+out_tok = tot.get("output_tokens") or 0
+dec_ms = tot.get("decode_ms") or 0
+reqs = tot.get("requests") or 0
+if out_tok > 0 and dec_ms > 0:
+    avg_s = f"{out_tok / (dec_ms / 1000.0):.1f} tok/s ({reqs} reqs, {out_tok} tok)"
+else:
+    avg_s = "0.0 tok/s (no reqs)"
+model = str(model).replace("|", "/").replace("\n", " ")
+live_s = str(live_s).replace("|", "/").replace("\n", " ")
+print(f"{model}|{live_s}|{avg_s}")
+' <<< "$m_json" 2>/dev/null || true
+}
+
 collect_strata_stats_lines() {
   STRATA_STAT_LINES=()
   STRATA_STAT_LINES+=("$(printf "%bStrata:%b" "${C_BOLD}" "${C_RESET}")")
@@ -3053,43 +3100,10 @@ collect_strata_stats_lines() {
     return 0
   fi
 
-  local model="" live_str="0.0 tok/s (idle)" avg_str="—"
-  if [[ -n "$STRATA_RUNNING_URL" ]] && (command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1) && has_working_python3; then
-    local m_json hdr=()
-    [[ -n "${STRATA_API_KEY:-}" ]] && hdr=("Authorization: Bearer ${STRATA_API_KEY}" "X-API-Key: ${STRATA_API_KEY}")
-    m_json="$(_host_http_get "${STRATA_RUNNING_URL}/metrics" 1 ${hdr[@]+"${hdr[@]}"})"
-    if [[ -n "$m_json" ]]; then
-      local parsed=""
-      parsed="$(python3 -c '
-import json, sys
-try:
-    d = json.loads(sys.stdin.read())
-except Exception:
-    sys.exit(0)
-model = (d.get("engine") or {}).get("model") or ""
-live = d.get("live") or {}
-state = live.get("state") or "idle"
-ltok = live.get("tok_s")
-if ltok is not None and isinstance(ltok, (int, float)):
-    live_s = f"{ltok:.1f} tok/s ({state})"
-else:
-    live_s = f"0.0 tok/s ({state})"
-tot = d.get("totals") or {}
-out_tok = tot.get("output_tokens") or 0
-dec_ms = tot.get("decode_ms") or 0
-reqs = tot.get("requests") or 0
-if out_tok > 0 and dec_ms > 0:
-    avg_s = f"{out_tok / (dec_ms / 1000.0):.1f} tok/s ({reqs} reqs, {out_tok} tok)"
-else:
-    avg_s = "0.0 tok/s (no reqs)"
-model = str(model).replace("|", "/").replace("\n", " ")
-live_s = str(live_s).replace("|", "/").replace("\n", " ")
-print(f"{model}|{live_s}|{avg_s}")
-' <<< "$m_json" 2>/dev/null || true)"
-      if [[ -n "$parsed" ]]; then
-        IFS='|' read -r model live_str avg_str <<< "$parsed"
-      fi
-    fi
+  local model="" live_str="0.0 tok/s (idle)" avg_str="—" parsed=""
+  parsed="$(_strata_fetch_metrics || true)"
+  if [[ -n "$parsed" ]]; then
+    IFS='|' read -r model live_str avg_str <<< "$parsed"
   fi
   local preset_disp="$STRATA_RUNNING_PRESET"
   [[ -n "$model" ]] && preset_disp+=" ($model)"

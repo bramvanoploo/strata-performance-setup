@@ -98,6 +98,15 @@ polystrata_live_stats() {
   _host_std_live_stats "PolyStrata" "$POLYSTRATA_BIN" "$POLYSTRATA_URL" "$running"
 }
 
+polystrata_running_summary() {
+  local running=false preset=""
+  if _polystrata_running; then
+    running=true
+    preset="$(_host_detect_running_preset 'polystrata|strata-poly|serve/server\.py' "polystrata.service")"
+  fi
+  _host_std_running_summary "PolyStrata" "$POLYSTRATA_URL" "$running" false "" "$preset"
+}
+
 polystrata_table_status() {
   local running=false
   _polystrata_running && running=true

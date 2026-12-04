@@ -108,6 +108,12 @@ maya_live_stats() {
   _host_std_live_stats "Project Maya" "$MAYA_BIN" "$MAYA_URL" "$running"
 }
 
+maya_running_summary() {
+  local running=false
+  _maya_running && running=true
+  _host_std_running_summary "Project Maya" "$MAYA_URL" "$running" false
+}
+
 maya_table_status() {
   local running=false
   _maya_running && running=true
