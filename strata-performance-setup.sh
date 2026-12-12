@@ -158,7 +158,7 @@ STRATA_UPDATE_AVAILABLE=false STRATA_UPDATE_SUMMARY="" STRATA_UPDATE_CACHE_FILE=
 UNIT_FILES_CACHE=""
 declare -A PKG_AVAIL_CACHE PKG_INST_CACHE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_VERSION="1.11.3"
+SCRIPT_VERSION="1.12.0"
 PLUGIN_BASE_URL="${STRATA_PLUGIN_BASE_URL:-https://raw.githubusercontent.com/bramvanoploo/strata-performance-setup/main}"
 if [[ -n "${STRATA_PLUGIN_CACHE_DIR:-}" ]]; then
   PLUGIN_CACHE_DIR="$STRATA_PLUGIN_CACHE_DIR"
@@ -6047,6 +6047,27 @@ show_inference_servers_page() {
 
 STRATA_PAGE_SELECTED=0
 
+index_legend_plugin_items() {
+  # Plugin-provided legend entries (legend_<step> hooks) appended to the Index legend.
+  local step
+  for step in ${ACTIVE_STEPS[@]+"${ACTIVE_STEPS[@]}"}; do
+    declare -F "legend_${step}" >/dev/null 2>&1 && echo "$(legend_${step})"
+  done
+  return 0
+}
+
+# Echoes each legend item on its own indented line (vertical list); an item
+# wider than the options table (108 visible cols incl. the 2-space indent) is
+# truncated. Caller counts the emitted lines for INDEX_LEGEND_LINES.
+index_legend_lines() {
+  local item item_vis
+  for item in "$@"; do
+    item_vis="${item//$'\033'\[*([0-9;])m/}"
+    (( ${#item_vis} > 106 )) && item="${item_vis:0:103}..."
+    echo "  ${item}"
+  done
+}
+
 show_index() {
   discover_host_plugins
   if [[ "$NO_PLUGINS" != true ]]; then
@@ -6107,27 +6128,17 @@ show_index() {
     [[ "$has_opt_flag" == true ]] && legend_items+=("$(echo -e "${C_BLUE}[OPT]${C_RESET} ${C_DIM}${opt_desc}${C_RESET}")")
     [[ "$has_exp_flag" == true ]] && legend_items+=("$(echo -e "${C_MAGENTA}[EXP]${C_RESET} ${C_DIM}Experimental / third-party or hardware-dependent${C_RESET}")")
     [[ "$IS_LAPTOP" == true ]] && legend_items+=("$(echo -e "${C_CYAN}[L]${C_RESET} ${C_DIM}Laptop-recommended (low idle battery impact)${C_RESET}")")
+    local leg_item
+    while IFS= read -r leg_item; do
+      [[ -n "$leg_item" ]] && legend_items+=("$leg_item")
+    done < <(index_legend_plugin_items)
 
     INDEX_LEGEND_LINES=0
     if (( ${#legend_items[@]} > 0 )); then
-      local leg_single="  " li_idx leg_vis
-      for (( li_idx = 0; li_idx < ${#legend_items[@]}; li_idx++ )); do
-        (( li_idx > 0 )) && leg_single+="   "
-        leg_single+="${legend_items[$li_idx]}"
-      done
-      leg_vis="${leg_single//$'\033'\[*([0-9;])m/}"
-      if (( ${#leg_vis} <= 108 )) || (( ${#legend_items[@]} <= 1 )); then
-        INDEX_LEGEND_LINES=1
-        body+=$'\n'"${leg_single}"$'\n'
-      else
-        local leg_line1="  ${legend_items[0]}   ${legend_items[1]}"
-        local leg_line2="  ${legend_items[2]}"
-        for (( li_idx = 3; li_idx < ${#legend_items[@]}; li_idx++ )); do
-          leg_line2+="   ${legend_items[$li_idx]}"
-        done
-        INDEX_LEGEND_LINES=2
-        body+=$'\n'"${leg_line1}"$'\n'"${leg_line2}"$'\n'
-      fi
+      local legend_lines
+      legend_lines="$(index_legend_lines "${legend_items[@]}")"
+      INDEX_LEGEND_LINES="$(grep -c '' <<<"$legend_lines")"
+      body+=$'\n'"${legend_lines}"$'\n'
     fi
 
     local footer_lines=9 hist_count=0

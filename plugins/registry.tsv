@@ -26,5 +26,5 @@ tweaks	jetson	jetson	NVIDIA Jetson nvpmodel and fan tweaks	plugins/tweaks/jetson
 tweaks	linux-core	linux-core	Core Linux kernel, memory, CPU, PCIe, and storage tweaks	plugins/tweaks/linux-core.sh	aaa4a39ad2968f4c61ce8516804e12330c86b507712152318f20440b9161fbb4	all	
 tweaks	linux-laptop	linux-laptop	Linux laptop OEM thermal & fan profile tweaks	plugins/tweaks/linux-laptop.sh	b181d85ffae91eb1814ba02bb1a69cc375a5e5704f494495f9b4dc3738d7ff31	all	
 tweaks	macos	macos	macOS Apple Silicon wired memory, power mode, Spotlight, and Metal tweaks	plugins/tweaks/macos.sh	263a7fb459f5624692208a4b780e741ab5d09857d250d798942dc31221b078e3	all	
-tweaks	nvidia	nvidia	NVIDIA GPU driver, power, clock, ECC, and datacenter tweaks	plugins/tweaks/nvidia.sh	5e5138873b5cf48c0a446b398940b3d812e298ea1bcf9f08a31952f21b39330e	all	
+tweaks	nvidia	nvidia	NVIDIA GPU driver, power, clock, ECC, and datacenter tweaks	plugins/tweaks/nvidia.sh	851accb93b55eb8cb1879c4c5d232f5d5ed49867a2250c5e249c705240e27bf6	all	
 tweaks	wsl2	wsl2	Windows Subsystem for Linux 2 (.wslconfig, /etc/wsl.conf, native ext4) tweaks	plugins/tweaks/wsl2.sh	121ba8cd2c87331c68abc9c7cb0980b87a63f0e2bd8af284e1c5e52e6f685b73	all	

@@ -16,6 +16,8 @@ register_tweak --id "nvidia_ecc" --stars 4 --tier "recommended" --os "linux" --l
 register_tweak --id "nvidia_compute_mode" --stars 3 --tier "recommended" --os "linux" --laptop-recommended true --vm-supported true --experimental-non-arch false
 register_tweak --id "nvidia_mig_disable" --stars 4 --tier "recommended" --os "linux" --laptop-recommended false --vm-supported true --experimental-non-arch false
 register_tweak --id "nvidia_p2p_open" --stars 5 --tier "experimental" --os "linux" --laptop-recommended false --vm-supported false --experimental-non-arch false
+register_tweak --id "nvdriver" --stars 4 --tier "experimental" --os "linux" --laptop-recommended true --vm-supported false --experimental-non-arch false
+register_tweak --id "nvdriver_update" --stars 1 --tier "experimental" --os "linux" --laptop-recommended false --vm-supported false --experimental-non-arch false
 
 # 7. NVIDIA Persistenced
 applicable_nvidia_persistenced() {
@@ -1182,4 +1184,300 @@ revert_nvidia_p2p_open() {
   fi
   echo -e "${C_YELLOW}Could not automatically reinstall stock NVIDIA modules; reinstall your distro's nvidia-open / nvidia-dkms package and remove ${NVIDIA_P2P_MARKER}, then reboot.${C_RESET}"
   return 1
+}
+
+# 11g. nvdriver — highly experimental NVIDIA kernel driver replacement (nvidia_rs)
+NVDRIVER_MARKER="/etc/strata-nvdriver.conf"
+NVDRIVER_SRC_DIR="/opt/strata-nvdriver"
+NVDRIVER_UPDATE_AVAIL=""  # "" = not queried yet; 0/1 = cached result
+NVDRIVER_PREV_DRIVER="" NVDRIVER_PREV_PKGS=""
+
+nvdriver_marker_get() { sed -n "s/^$1=//p" "$NVDRIVER_MARKER" 2>/dev/null | head -n1; }
+
+nvdriver_supported_gpu() {
+  local i cc
+  for (( i = 0; i < ${#NVIDIA_GPU_INDICES[@]}; i++ )); do
+    cc="${NVIDIA_GPU_COMPUTE_CAP[$i]:-}"
+    [[ "$cc" =~ ^([5-9]|1[0-9])\.[0-9]+$ ]] && return 0
+  done
+  return 1
+}
+
+nvdriver_use_aur() { [[ "$DISTRO_FAMILY" == "arch" && "$(uname -m)" == "x86_64" ]]; }
+
+nvdriver_rebuild_initramfs() {
+  case "$DISTRO_FAMILY" in
+    debian) run_root update-initramfs -u || true ;;
+    arch)   command -v mkinitcpio >/dev/null 2>&1 && run_root mkinitcpio -P || true ;;
+    fedora) run_root dracut --force --regenerate-all || true ;;
+    suse)   command -v dracut >/dev/null 2>&1 && run_root dracut -f || true ;;
+  esac
+}
+
+nvdriver_build_install() {
+  run_as_user_exec bash -c "cd $NVDRIVER_SRC_DIR && export PATH=\$HOME/.cargo/bin:\$PATH && ./install.sh"
+}
+
+nvdriver_reinstall_pkgs() {
+  local pkgs="$1" p
+  [[ -n "$pkgs" ]] || return 0
+  local -a todo=() missing=()
+  for p in $pkgs; do
+    if pkg_available repo "$p"; then todo+=("$p"); else missing+=("$p"); fi
+  done
+  (( ${#todo[@]} > 0 )) && pkg_install "${todo[@]}" || true
+  (( ${#missing[@]} > 0 )) && echo -e "${C_YELLOW}Not in any configured repo (reinstall manually): ${missing[*]}${C_RESET}"
+  return 0
+}
+
+nvdriver_ensure_aur_helper() {
+  [[ -n "$AUR_HELPER" ]] && return 0
+  echo -e "${C_CYAN}No AUR helper found; building yay from the AUR...${C_RESET}"
+  pkg_install base-devel git || { echo -e "${C_RED}Failed to install base-devel/git.${C_RESET}"; return 1; }
+  local tmp; tmp="$(mktemp -d /tmp/yay-build.XXXXXX)"
+  [[ "$TARGET_USER" != "root" ]] && run_root chown "$TARGET_USER" "$tmp" || true
+  run_as_user_exec git clone --depth 1 https://aur.archlinux.org/yay.git "$tmp/yay" || { rm -rf "$tmp"; echo -e "${C_RED}Failed to clone yay.${C_RESET}"; return 1; }
+  run_as_user_exec bash -c "cd $tmp/yay && makepkg -si --noconfirm" || { rm -rf "$tmp"; echo -e "${C_RED}Failed to build/install yay.${C_RESET}"; return 1; }
+  rm -rf "$tmp"
+  AUR_HELPER=yay
+  return 0
+}
+
+nvdriver_record_prev_state() {
+  local mods; mods="$(lsmod 2>/dev/null || true)"
+  NVDRIVER_PREV_DRIVER="none"
+  grep -q '^nvidia ' <<<"$mods" && NVDRIVER_PREV_DRIVER="nvidia"
+  grep -q '^nouveau ' <<<"$mods" && NVDRIVER_PREV_DRIVER="nouveau"
+  NVDRIVER_PREV_PKGS=""
+  case "$DISTRO_FAMILY" in
+    arch)        NVDRIVER_PREV_PKGS="$(pacman -Qq 2>/dev/null | grep -iE '^nvidia' | tr '\n' ' ')" ;;
+    debian)      NVDRIVER_PREV_PKGS="$(dpkg-query -W -f='${Package}\n' 2>/dev/null | grep -iE '^nvidia' | tr '\n' ' ')" ;;
+    fedora|suse) NVDRIVER_PREV_PKGS="$(rpm -qa --qf '%{NAME}\n' 2>/dev/null | grep -iE '^(nvidia|kmod-nvidia)' | tr '\n' ' ')" ;;
+  esac
+}
+
+nvdriver_fail_hint() {
+  echo -e "${C_RED}nvdriver installation failed.${C_RESET}"
+  echo -e "${C_YELLOW}If the system is left in a partial state, restore the stock driver manually:${C_RESET}"
+  [[ -n "${NVDRIVER_PREV_PKGS// /}" ]] && echo -e "  Reinstall your stock driver packages: ${NVDRIVER_PREV_PKGS}"
+  [[ "${NVDRIVER_PREV_DRIVER}" == "nouveau" ]] && echo -e "  Previously loaded driver was nouveau: modprobe nouveau"
+  [[ "${NVDRIVER_PREV_DRIVER}" == "nvidia" ]] && echo -e "  Previously loaded driver was nvidia: modprobe nvidia"
+  [[ -d "$NVDRIVER_SRC_DIR" ]] && echo -e "  Source tree kept at ${NVDRIVER_SRC_DIR} — run ./uninstall.sh there to undo a partial install."
+  echo -e "  Then rebuild the initramfs and reboot."
+}
+
+applicable_nvdriver() {
+  [[ "$HAS_NVIDIA" == true ]] || return 1
+  [[ -f "$NVDRIVER_MARKER" ]] && return 0
+  [[ "$IS_JETSON" == true ]] && return 1
+  secure_boot_enabled && return 1
+  [[ "$DISTRO_FAMILY" =~ ^(arch|debian|fedora|suse|nixos)$ ]] || return 1
+  nvdriver_supported_gpu
+}
+title_nvdriver() { echo "nvdriver Experimental NVIDIA Kernel Driver (nvidia_rs)"; }
+note_nvdriver() { echo -e "${C_MAGENTA}[EXP!]${C_RESET}"; }
+legend_nvdriver() { echo -e "${C_MAGENTA}[EXP!]${C_RESET} ${C_DIM}nvdriver: highly experimental driver replacement — display output may break; revert restores the stock driver${C_RESET}"; }
+status_nvdriver() { [[ -f "$NVDRIVER_MARKER" ]]; }
+nvdriver_gains() {
+  echo -e "\n${C_BGREEN}Measured upstream gains (supported GPUs):${C_RESET}"
+  echo -e "  - Up to +27% memory bandwidth, +10% FP16 compute, ~+12% llama.cpp prefill"
+  echo -e "  - 2-3x NVENC/NVDEC throughput, ~9x faster cold CUDA init (RTX 4060)"
+  echo -e "  - Unlimited NVENC sessions, P2P/ReBAR, ECC toggle, unprivileged profiling"
+}
+explain_nvdriver() {
+  cat <<'EOF'
+Impact:
+  Replaces the NVIDIA kernel driver with nvdriver (nvidia_rs.ko), a
+  clean-room Rust reimplementation of the proprietary driver. The stock
+  NVIDIA userspace (libcuda.so, nvidia-smi) must stay installed.
+  Path: AUR nvdriver-git on Arch (yay is built if missing), otherwise
+  built from source via https://github.com/nvdriver/nvdriver ./install.sh
+EOF
+  nvdriver_gains
+  echo -e "\n${C_RED}${C_BOLD}[HIGHLY EXPERIMENTAL]${C_RESET}"
+  echo -e "${C_RED}  Video output on your screen may stop working; the desktop may fail${C_RESET}"
+  echo -e "${C_RED}  to start. The driver may be unstable (crashes, hangs, GPU not${C_RESET}"
+  echo -e "${C_RED}  detected). A reboot is required either way. Reverting reinstalls${C_RESET}"
+  echo -e "${C_RED}  the stock driver packages recorded before install (reboot after).${C_RESET}"
+  echo -e "${C_DIM}  Requires NVIDIA GPUs with compute capability >= 5.0 (Maxwell+).${C_RESET}"
+}
+apply_nvdriver() {
+  if [[ "$DISTRO_FAMILY" == "nixos" ]]; then
+    echo -e "${C_YELLOW}NixOS: nvdriver must be packaged declaratively (boot.extraModulePackages +${C_RESET}"
+    echo -e "${C_YELLOW}boot.kernelModules + blacklistedKernelModules). Follow the NixOS section of${C_RESET}"
+    echo -e "${C_YELLOW}https://github.com/nvdriver/nvdriver/blob/master/docs/INSTALL.md.${C_RESET}"
+    return 1
+  fi
+  local path="aur"; nvdriver_use_aur || path="source"
+  nvdriver_record_prev_state
+
+  echo ""
+  echo -e "${C_RED}${C_BOLD}[HIGHLY EXPERIMENTAL — kernel driver replacement]${C_RESET}"
+  echo -e "${C_YELLOW}Risks:${C_RESET}"
+  echo -e "  - Video output on your screen may stop working; the desktop may fail to start."
+  echo -e "  - The driver may be unstable: GPU crashes, hangs, or the GPU may not be detected."
+  echo -e "  - A reboot is required. If the GPU becomes unusable, boot into recovery mode"
+  echo -e "    (or use another machine) and revert this step to restore the stock driver."
+  nvdriver_gains
+  echo ""
+  confirm_yn "Install nvdriver now? [y/N]: " "N" || { echo -e "${C_DIM}Cancelled.${C_RESET}"; return 0; }
+
+  local sha=""
+  if [[ "$path" == "aur" ]]; then
+    nvdriver_ensure_aur_helper || { nvdriver_fail_hint; return 1; }
+    echo -e "${C_CYAN}Installing nvdriver-git from the AUR...${C_RESET}"
+    aur_install nvdriver-git || { nvdriver_fail_hint; return 1; }
+    nvdriver_rebuild_initramfs
+  else
+    local -a deps=()
+    case "$DISTRO_FAMILY" in
+      arch) deps=(base-devel git curl python binutils kmod zstd mokutil linux-headers) ;;
+      debian)
+        local hdr
+        hdr="linux-headers-$(uname -r)"
+        if ! pkg_installed "$hdr" && ! pkg_available repo "$hdr"; then
+          pkg_available repo linux-headers-generic && hdr="linux-headers-generic" || hdr="linux-headers-amd64"
+        fi
+        deps=(build-essential git curl python3 binutils kmod zstd mokutil "$hdr") ;;
+      fedora) deps=(gcc make git curl python3 binutils kmod zstd mokutil openssl kernel-devel kernel-headers) ;;
+      suse)   deps=(gcc make git curl python3 binutils kmod zstd mokutil kernel-default-devel kernel-headers) ;;
+    esac
+    prompt_install_deps repo "${deps[@]}" || { nvdriver_fail_hint; return 1; }
+    if ! run_as_user_exec bash -c 'command -v rustup >/dev/null 2>&1 || [[ -x "$HOME/.cargo/bin/rustup" ]]'; then
+      echo -e "${C_CYAN}Installing rustup...${C_RESET}"
+      run_as_user_exec bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y' || { nvdriver_fail_hint; return 1; }
+    fi
+    run_root rm -rf "$NVDRIVER_SRC_DIR"
+    run_root mkdir -p "$NVDRIVER_SRC_DIR"
+    [[ "$TARGET_USER" != "root" ]] && run_root chown "$TARGET_USER" "$NVDRIVER_SRC_DIR" || true
+    run_as_user_exec git clone --depth 1 https://github.com/nvdriver/nvdriver.git "$NVDRIVER_SRC_DIR" || { nvdriver_fail_hint; return 1; }
+    sha="$(git -C "$NVDRIVER_SRC_DIR" rev-parse HEAD 2>/dev/null || true)"
+    local rt=""
+    case "$(uname -m)" in
+      x86_64) rt="x86_64-unknown-none" ;;
+      aarch64|arm64) rt="aarch64-unknown-none" ;;
+    esac
+    [[ -n "$rt" ]] && run_as_user_exec bash -c "cd $NVDRIVER_SRC_DIR && export PATH=\$HOME/.cargo/bin:\$PATH && rustup target add $rt" || true
+    echo -e "${C_CYAN}Building and installing nvdriver from source (this can take a while)...${C_RESET}"
+    nvdriver_build_install || { nvdriver_fail_hint; return 1; }
+    nvdriver_rebuild_initramfs
+  fi
+  {
+    echo "path=$path"
+    echo "driver=${NVDRIVER_PREV_DRIVER}"
+    echo "pkgs=${NVDRIVER_PREV_PKGS}"
+    [[ -n "$sha" ]] && echo "sha=$sha" || true
+  } | run_root tee "$NVDRIVER_MARKER" >/dev/null
+  NVDRIVER_UPDATE_AVAIL=""
+  REBOOT_REQUIRED=true REBOOT_PROMPT_PENDING=true
+  echo -e "${C_GREEN}nvdriver installed (reboot required).${C_RESET}"
+}
+revert_nvdriver() {
+  local path pkgs
+  path="$(nvdriver_marker_get path)"
+  pkgs="$(nvdriver_marker_get pkgs)"
+  echo -e "${C_CYAN}Reverting nvdriver...${C_RESET}"
+  if [[ "$path" == "aur" ]]; then
+    run_root pacman -R --noconfirm nvdriver-git || true
+    PKG_INST_CACHE=()
+  elif [[ -d "$NVDRIVER_SRC_DIR/.git" ]]; then
+    if run_as_user_exec bash -c "cd $NVDRIVER_SRC_DIR && ./uninstall.sh"; then
+      run_root rm -rf "$NVDRIVER_SRC_DIR"
+    else
+      echo -e "${C_YELLOW}uninstall.sh reported errors; check the output above.${C_RESET}"
+    fi
+  fi
+  nvdriver_reinstall_pkgs "$pkgs"
+  run_root depmod -a || true
+  nvdriver_rebuild_initramfs
+  run_root rm -f "$NVDRIVER_MARKER"
+  NVDRIVER_UPDATE_AVAIL=""
+  REBOOT_REQUIRED=true REBOOT_PROMPT_PENDING=true
+  echo -e "${C_GREEN}Restored the previous NVIDIA driver (reboot required).${C_RESET}"
+}
+
+nvdriver_aur_latest_version() {
+  curl -fsSL -m 5 "https://aur.archlinux.org/rpc/v5/info/nvdriver-git" 2>/dev/null |
+    grep -o '"version":"[^"]*"' | head -n1 | cut -d'"' -f4
+}
+
+nvdriver_master_sha() {
+  timeout 5 git ls-remote https://github.com/nvdriver/nvdriver.git refs/heads/master 2>/dev/null | awk '{print $1}'
+}
+
+# Prints installed and latest version for the recorded install path, one per line.
+nvdriver_versions() {
+  case "$1" in
+    aur)    printf '%s\n%s\n' "$(pacman -Q nvdriver-git 2>/dev/null | awk '{print $2}')" "$(nvdriver_aur_latest_version)" ;;
+    source) printf '%s\n%s\n' "$(nvdriver_marker_get sha)" "$(nvdriver_master_sha)" ;;
+  esac
+}
+
+nvdriver_update_available() {
+  [[ -n "$NVDRIVER_UPDATE_AVAIL" ]] && { [[ "$NVDRIVER_UPDATE_AVAIL" == 1 ]]; return $?; }
+  NVDRIVER_UPDATE_AVAIL=0
+  local path inst cur
+  local -a ver=()
+  path="$(nvdriver_marker_get path)"
+  mapfile -t ver < <(nvdriver_versions "$path")
+  inst="${ver[0]:-}"; cur="${ver[1]:-}"
+  [[ -n "$inst" && -n "$cur" && "$inst" != "$cur" ]] && NVDRIVER_UPDATE_AVAIL=1
+  [[ "$NVDRIVER_UPDATE_AVAIL" == 1 ]]
+}
+
+applicable_nvdriver_update() {
+  status_nvdriver || return 1
+  nvdriver_update_available
+}
+# Action row, not a state row: visible only while an update exists; nothing stays applied.
+status_nvdriver_update() { return 1; }
+revert_nvdriver_update() { echo -e "${C_DIM}Nothing to revert for an update; revert the nvdriver step to restore the stock driver.${C_RESET}"; return 0; }
+title_nvdriver_update() { echo "Update nvdriver (newer version available)"; }
+check_note_nvdriver() {
+  status_nvdriver || return 0
+  if nvdriver_update_available; then echo " [update available]"; else echo " [installed]"; fi
+}
+explain_nvdriver_update() {
+  cat <<'EOF'
+Impact:
+  Updates the installed nvdriver to the newest upstream snapshot
+  (rebuilds and reinstalls the kernel modules on the source path).
+  Requires a reboot afterwards. To go back to the stock NVIDIA driver,
+  revert the nvdriver step instead.
+EOF
+}
+apply_nvdriver_update() {
+  local path inst cur
+  local -a ver=()
+  path="$(nvdriver_marker_get path)"
+  mapfile -t ver < <(nvdriver_versions "$path")
+  inst="${ver[0]:-}"; cur="${ver[1]:-}"
+  if [[ "$path" == "aur" ]]; then
+    [[ -z "$cur" ]] && { echo -e "${C_RED}Could not query the AUR for nvdriver-git.${C_RESET}"; return 1; }
+    if [[ "$inst" == "$cur" ]]; then echo -e "${C_GREEN}nvdriver-git is already up to date (${inst}).${C_RESET}"; return 0; fi
+    echo -e "${C_CYAN}Updating nvdriver-git: ${inst} -> ${cur}${C_RESET}"
+    nvdriver_ensure_aur_helper || return 1
+    aur_install nvdriver-git || { echo -e "${C_RED}AUR update failed.${C_RESET}"; return 1; }
+    nvdriver_rebuild_initramfs
+  elif [[ "$path" == "source" ]]; then
+    [[ -d "$NVDRIVER_SRC_DIR/.git" ]] || { echo -e "${C_RED}Source tree ${NVDRIVER_SRC_DIR} is missing; revert and re-apply the nvdriver step instead.${C_RESET}"; return 1; }
+    [[ -z "$cur" ]] && { echo -e "${C_RED}Could not reach github.com for nvdriver master.${C_RESET}"; return 1; }
+    if [[ "$inst" == "$cur" ]]; then echo -e "${C_GREEN}nvdriver is already up to date.${C_RESET}"; return 0; fi
+    echo -e "${C_CYAN}Updating nvdriver source: ${inst:0:8} -> ${cur:0:8}${C_RESET}"
+    run_as_user_exec git -C "$NVDRIVER_SRC_DIR" pull --ff-only || { echo -e "${C_RED}git pull failed.${C_RESET}"; return 1; }
+    echo -e "${C_CYAN}Rebuilding and reinstalling...${C_RESET}"
+    nvdriver_build_install || { echo -e "${C_RED}Rebuild/install failed; the previous modules are still in place.${C_RESET}"; return 1; }
+    nvdriver_rebuild_initramfs
+    {
+      echo "path=source"
+      echo "driver=$(nvdriver_marker_get driver)"
+      echo "pkgs=$(nvdriver_marker_get pkgs)"
+      echo "sha=$cur"
+    } | run_root tee "$NVDRIVER_MARKER" >/dev/null
+  else
+    echo -e "${C_RED}No nvdriver installation is recorded.${C_RESET}"; return 1
+  fi
+  NVDRIVER_UPDATE_AVAIL=0
+  REBOOT_REQUIRED=true REBOOT_PROMPT_PENDING=true
+  echo -e "${C_GREEN}nvdriver updated (reboot required).${C_RESET}"
 }
