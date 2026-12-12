@@ -1108,7 +1108,7 @@ EOF
     return 0
   }
   service_ctl() {
-    echo "service_ctl:$1:$2" >> "$SVC_LOG"
+    echo "service_ctl:$1:${2:-}" >> "$SVC_LOG"
     case "$1" in
       start|restart) MOCK_SVC_ACTIVE=true ;;
       stop) MOCK_SVC_ACTIVE=false ;;
@@ -1230,7 +1230,7 @@ EOF
     return 0
   }
   service_ctl() {
-    echo "service_ctl:$1:$2" >> "$FORK_SVC_LOG"
+    echo "service_ctl:$1:${2:-}" >> "$FORK_SVC_LOG"
     case "$1" in
       start|restart) FORK_SVC_ACTIVE=true ;;
       stop) FORK_SVC_ACTIVE=false ;;
@@ -1391,6 +1391,1057 @@ EOF
   ol_idle="$(ollama_running_summary)"
   assert_contains "$ol_idle" "running (no model loaded)" "ollama_running_summary reports no model loaded when /api/ps is empty"
   assert_not_contains "$ol_idle" "pulled-on-disk-model" "ollama_running_summary does not fall back to /v1/models"
+)
+
+# 24. nvdriver experimental driver: hardware gate, marker, update detection
+(
+  HAS_NVIDIA=true IS_JETSON=false IS_MACOS=false
+  DISTRO_FAMILY=arch
+  NVIDIA_GPU_INDICES=(0) NVIDIA_GPU_COMPUTE_CAP=("8.6")
+  NVDRIVER_MARKER="${TMP_DIR}/strata-nvdriver.conf"
+
+  nvdriver_supported_gpu && pass "nvdriver_supported_gpu accepts CC 8.6" || fail "nvdriver_supported_gpu CC 8.6"
+  NVIDIA_GPU_COMPUTE_CAP=("3.2")
+  nvdriver_supported_gpu && fail "nvdriver_supported_gpu should reject CC 3.2 (Kepler)" || pass "nvdriver_supported_gpu rejects CC 3.2"
+  NVIDIA_GPU_COMPUTE_CAP=("12.0")
+  nvdriver_supported_gpu && pass "nvdriver_supported_gpu accepts CC 12.0 (Blackwell)" || fail "nvdriver_supported_gpu CC 12.0"
+
+  applicable_nvdriver && pass "applicable_nvdriver passes on Maxwell+ NVIDIA host" || fail "applicable_nvdriver Maxwell+"
+  secure_boot_enabled() { return 0; }
+  applicable_nvdriver && fail "applicable_nvdriver should hide on Secure Boot" || pass "applicable_nvdriver hides on Secure Boot"
+  secure_boot_enabled() { return 1; }
+  IS_JETSON=true
+  applicable_nvdriver && fail "applicable_nvdriver should hide on Jetson" || pass "applicable_nvdriver hides on Jetson"
+  IS_JETSON=false
+
+  declare -F legend_nvdriver >/dev/null && legend_nvdriver | grep -q 'EXP!' \
+    && pass "legend_nvdriver emits [EXP!] legend item" || fail "legend_nvdriver"
+
+  printf 'path=aur\ndriver=nvidia\npkgs=nvidia nvidia-utils\n' > "$NVDRIVER_MARKER"
+  [[ "$(nvdriver_marker_get path)" == "aur" ]] && pass "nvdriver_marker_get reads path" || fail "nvdriver_marker_get path"
+  [[ "$(nvdriver_marker_get pkgs)" == "nvidia nvidia-utils" ]] && pass "nvdriver_marker_get reads pkgs" || fail "nvdriver_marker_get pkgs"
+  status_nvdriver && pass "status_nvdriver detects marker" || fail "status_nvdriver marker"
+  status_nvdriver_update && fail "status_nvdriver_update must never report applied" || pass "status_nvdriver_update never applied"
+
+  pacman() { [[ "${1:-} ${2:-}" == "-Q nvdriver-git" ]] && echo "nvdriver-git 0.1.0.r1.g1234-1"; }
+  nvdriver_aur_latest_version() { echo "0.1.1.r2.g5678-1"; }
+  NVDRIVER_UPDATE_AVAIL=""
+  applicable_nvdriver_update && pass "applicable_nvdriver_update shows row when AUR version differs" || fail "applicable_nvdriver_update AUR differs"
+  [[ "$NVDRIVER_UPDATE_AVAIL" == "1" ]] && pass "nvdriver_update_available caches avail=1" || fail "cache avail=1"
+  nvdriver_aur_latest_version() { echo "0.1.0.r1.g1234-1"; }
+  applicable_nvdriver_update && pass "nvdriver_update_available uses cache (no re-query)" || fail "cache reuse"
+  NVDRIVER_UPDATE_AVAIL=""
+  applicable_nvdriver_update || pass "applicable_nvdriver_update hides when versions match" || fail "matching versions hidden"
+  check_note_nvdriver | grep -q 'installed' && pass "check_note_nvdriver reports installed" || fail "check_note_nvdriver installed"
+
+  printf 'path=source\ndriver=nvidia\npkgs=\nsha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' > "$NVDRIVER_MARKER"
+  nvdriver_master_sha() { echo "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; }
+  NVDRIVER_UPDATE_AVAIL=""
+  applicable_nvdriver_update && pass "applicable_nvdriver_update shows row when master sha differs" || fail "source sha differs"
+  check_note_nvdriver | grep -q 'update available' && pass "check_note_nvdriver reports update available" || fail "check_note_nvdriver update"
+)
+
+# 25. Index legend plugin hook (legend_<step>) feeds the Index legend
+(
+  ACTIVE_STEPS=(nvdriver nvidia_p2p_open step_without_legend_hook)
+  leg_items="$(index_legend_plugin_items)"
+  assert_contains "$leg_items" "EXP!" "index_legend_plugin_items emits legend_nvdriver entry"
+  (( $(wc -l <<<"$leg_items") == 1 )) && pass "index_legend_plugin_items emits one item per legend hook" || fail "legend item count"
+  ACTIVE_STEPS=()
+  [[ -z "$(index_legend_plugin_items)" ]] && pass "index_legend_plugin_items empty when no active steps" || fail "legend empty array"
+)
+
+# 25b. Legend renders as a vertical list, every line within the options-table width
+(
+  long_item="$(printf '\033[35m[EXP!]\033[0m %s' "$(printf 'y%.0s' {1..120})")"
+  packed="$(index_legend_lines "$(printf '\033[33m[!]\033[0m idle power')" "$(printf '\033[34m[OPT]\033[0m trade-off')" "$long_item")"
+  (( $(grep -c '' <<<"$packed") == 3 )) && pass "index_legend_lines emits one line per item" || fail "legend line count"
+  ok=true
+  while IFS= read -r leg_line; do
+    leg_vis="${leg_line//$'\033'\[*([0-9;])m/}"
+    (( ${#leg_vis} <= 108 )) || ok=false
+  done <<<"$packed"
+  [[ "$ok" == true ]] && pass "every legend line fits the 108-col table width" || fail "legend line width"
+)
+
+# 26. nvdriver apply/revert/update round-trips (mocked package/git/AUR layer)
+(
+  REC="${TMP_DIR}/nvdriver_rec_a"; : > "$REC"
+  NVDRIVER_MARKER="${TMP_DIR}/nvdriver_marker_a"
+  NVDRIVER_SRC_DIR="${TMP_DIR}/nvdriver_src_a"
+  uname() { echo x86_64; }
+  lsmod() { echo "nvidia 36700160 0"; }
+  pacman() {
+    case "${1:-}" in
+      -Qq) printf 'nvidia\nnvidia-utils\nnvidia-settings\n' ;;
+      -R)  echo "pacman_remove:$*" >> "$REC" ;;
+    esac
+  }
+  dpkg-query() { printf 'nvidia-driver-550\nnvidia-kernel-common\n'; }
+  nvdriver_ensure_aur_helper() { AUR_HELPER=yay; return 0; }
+  aur_install() { echo "aur_install:$*" >> "$REC"; return 0; }
+  nvdriver_rebuild_initramfs() { echo "rebuild_initramfs" >> "$REC"; return 0; }
+  NVDRIVER_CONFIRM=0
+  confirm_yn() { return "$NVDRIVER_CONFIRM"; }
+  DISTRO_FAMILY=arch HAS_NVIDIA=true IS_JETSON=false
+  NVDRIVER_UPDATE_AVAIL="" REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+
+  rm -f "$NVDRIVER_MARKER"
+  apply_nvdriver >/dev/null 2>&1
+  [[ -f "$NVDRIVER_MARKER" ]] && pass "apply_nvdriver (aur) writes marker" || fail "apply aur marker"
+  [[ "$(nvdriver_marker_get path)" == "aur" ]] && pass "apply_nvdriver (aur) records path=aur" || fail "path=aur"
+  [[ "$(nvdriver_marker_get driver)" == "nvidia" ]] && pass "apply_nvdriver records previous driver (nvidia)" || fail "driver record"
+  pkgs_rec="$(nvdriver_marker_get pkgs)"
+  [[ "${pkgs_rec% }" == "nvidia nvidia-utils nvidia-settings" ]] && pass "apply_nvdriver records stock packages" || fail "pkgs record"
+  grep -q "aur_install:nvdriver-git" "$REC" && pass "apply_nvdriver (aur) installs nvdriver-git via AUR" || fail "aur_install call"
+  [[ "$REBOOT_REQUIRED" == true && "$REBOOT_PROMPT_PENDING" == true ]] && pass "apply_nvdriver sets reboot flags" || fail "reboot flags"
+
+  rm -f "$NVDRIVER_MARKER"; : > "$REC"
+  NVDRIVER_CONFIRM=1
+  apply_nvdriver >/dev/null 2>&1
+  [[ ! -f "$NVDRIVER_MARKER" ]] && pass "apply_nvdriver cancels without marker when declined" || fail "cancel path"
+  NVDRIVER_CONFIRM=0
+
+  DISTRO_FAMILY=nixos
+  rm -f "$NVDRIVER_MARKER"
+  rc=0; out="$(apply_nvdriver 2>&1)" || rc=$?
+  assert_contains "$out" "NixOS" "apply_nvdriver aborts on NixOS with guidance"
+  assert_eq "$rc" "1" "apply_nvdriver nixos exits 1"
+)
+
+(
+  REC="${TMP_DIR}/nvdriver_rec_b"; : > "$REC"
+  NVDRIVER_MARKER="${TMP_DIR}/nvdriver_marker_b"
+  NVDRIVER_SRC_DIR="${TMP_DIR}/nvdriver_src_b"
+  uname() { echo x86_64; }
+  lsmod() { echo "nvidia 1 0"; }
+  dpkg-query() { printf 'nvidia-driver-550\n'; }
+  prompt_install_deps() { echo "prompt_deps:$*" >> "$REC"; return 0; }
+  run_as_user_exec() { echo "rau:$*" >> "$REC"; return 0; }
+  git() { case "$*" in *rev-parse*) echo "cafe1234567890abcdef1234567890abcdef12345" ;; esac; }
+  nvdriver_rebuild_initramfs() { echo "rebuild_initramfs" >> "$REC"; return 0; }
+  confirm_yn() { return 0; }
+  DISTRO_FAMILY=debian HAS_NVIDIA=true IS_JETSON=false
+  rm -f "$NVDRIVER_MARKER"
+  apply_nvdriver >/dev/null 2>&1
+  [[ -f "$NVDRIVER_MARKER" ]] && pass "apply_nvdriver (source) writes marker" || fail "source marker"
+  [[ "$(nvdriver_marker_get path)" == "source" ]] && pass "apply_nvdriver (source) records path=source" || fail "path=source"
+  [[ "$(nvdriver_marker_get sha)" == "cafe1234567890abcdef1234567890abcdef12345" ]] && pass "apply_nvdriver (source) records master sha" || fail "sha record"
+  grep -q "prompt_deps:" "$REC" && pass "apply_nvdriver (source) installs build deps" || fail "deps"
+  grep -q "install.sh" "$REC" && pass "apply_nvdriver (source) runs upstream install.sh" || fail "install.sh"
+  grep -q "rebuild_initramfs" "$REC" && pass "apply_nvdriver (source) rebuilds initramfs" || fail "initramfs"
+)
+
+(
+  REC="${TMP_DIR}/nvdriver_rec_c"; : > "$REC"
+  NVDRIVER_MARKER="${TMP_DIR}/nvdriver_marker_c"
+  NVDRIVER_SRC_DIR="${TMP_DIR}/nvdriver_src_c"
+  uname() { echo x86_64; }
+  pacman() { case "${1:-}" in -R) echo "pacman_remove:$*" >> "$REC" ;; esac; }
+  pkg_available() { return 0; }
+  pkg_install() { echo "pkg_install:$*" >> "$REC"; return 0; }
+  nvdriver_rebuild_initramfs() { echo "rebuild_initramfs" >> "$REC"; return 0; }
+  run_as_user_exec() { echo "rau:$*" >> "$REC"; return 0; }
+  DISTRO_FAMILY=arch HAS_NVIDIA=true
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+
+  printf 'path=aur\ndriver=nvidia\npkgs=nvidia nvidia-utils\n' > "$NVDRIVER_MARKER"
+  revert_nvdriver >/dev/null 2>&1
+  grep -q "pacman_remove:-R --noconfirm nvdriver-git" "$REC" && pass "revert_nvdriver (aur) removes nvdriver-git" || fail "aur remove"
+  grep -q "pkg_install:nvidia nvidia-utils" "$REC" && pass "revert_nvdriver (aur) reinstalls stock packages" || fail "aur reinstall"
+  [[ ! -f "$NVDRIVER_MARKER" ]] && pass "revert_nvdriver removes marker" || fail "marker removed"
+  [[ "$REBOOT_REQUIRED" == true && "$REBOOT_PROMPT_PENDING" == true ]] && pass "revert_nvdriver sets reboot flags" || fail "revert reboot flags"
+
+  printf 'path=source\ndriver=nvidia\npkgs=\nsha=cafe\n' > "$NVDRIVER_MARKER"
+  mkdir -p "$NVDRIVER_SRC_DIR/.git"
+  : > "$REC"
+  revert_nvdriver >/dev/null 2>&1
+  grep -q "uninstall.sh" "$REC" && pass "revert_nvdriver (source) runs uninstall.sh" || fail "source uninstall"
+  [[ ! -d "$NVDRIVER_SRC_DIR" ]] && pass "revert_nvdriver (source) removes source tree" || fail "tree removed"
+  [[ ! -f "$NVDRIVER_MARKER" ]] && pass "revert_nvdriver (source) removes marker" || fail "marker removed (source)"
+)
+
+(
+  REC="${TMP_DIR}/nvdriver_rec_d"; : > "$REC"
+  NVDRIVER_MARKER="${TMP_DIR}/nvdriver_marker_d"
+  NVDRIVER_SRC_DIR="${TMP_DIR}/nvdriver_src_d"
+  uname() { echo x86_64; }
+  pacman() { case "${1:-} ${2:-}" in "-Q nvdriver-git") echo "nvdriver-git 0.1.0-1" ;; esac; }
+  nvdriver_aur_latest_version() { echo "0.2.0-1"; }
+  nvdriver_ensure_aur_helper() { AUR_HELPER=yay; return 0; }
+  aur_install() { echo "aur_install:$*" >> "$REC"; return 0; }
+  nvdriver_rebuild_initramfs() { echo "rebuild_initramfs" >> "$REC"; return 0; }
+  nvdriver_master_sha() { echo "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; }
+  run_as_user_exec() { echo "rau:$*" >> "$REC"; return 0; }
+  DISTRO_FAMILY=arch HAS_NVIDIA=true
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+
+  printf 'path=aur\ndriver=nvidia\npkgs=\n' > "$NVDRIVER_MARKER"
+  apply_nvdriver_update >/dev/null 2>&1
+  grep -q "aur_install:nvdriver-git" "$REC" && pass "apply_nvdriver_update (aur) reinstalls newer AUR package" || fail "aur update"
+  [[ "$REBOOT_REQUIRED" == true ]] && pass "apply_nvdriver_update sets reboot flags" || fail "update reboot flags"
+
+  printf 'path=source\ndriver=nvidia\npkgs=\nsha=aaaa\n' > "$NVDRIVER_MARKER"
+  mkdir -p "$NVDRIVER_SRC_DIR/.git"
+  : > "$REC"
+  apply_nvdriver_update >/dev/null 2>&1
+  grep -q "pull --ff-only" "$REC" && pass "apply_nvdriver_update (source) pulls master" || fail "source pull"
+  grep -q "install.sh" "$REC" && pass "apply_nvdriver_update (source) reinstalls" || fail "source reinstall"
+  [[ "$(nvdriver_marker_get sha)" == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]] && pass "apply_nvdriver_update (source) records new sha" || fail "new sha"
+)
+
+(
+  REC="${TMP_DIR}/nvdriver_rec_e"; : > "$REC"
+  NVDRIVER_MARKER="${TMP_DIR}/nvdriver_marker_e"
+  NVDRIVER_SRC_DIR="${TMP_DIR}/nvdriver_src_e"
+
+  AUR_HELPER=""
+  pkg_install() { echo "pkg_install:$*" >> "$REC"; return 0; }
+  run_as_user_exec() { echo "rau:$*" >> "$REC"; return 0; }
+  nvdriver_ensure_aur_helper
+  [[ "$AUR_HELPER" == "yay" ]] && pass "nvdriver_ensure_aur_helper bootstraps yay" || fail "yay bootstrap"
+  grep -q "pkg_install:base-devel git" "$REC" && pass "ensure_aur_helper installs base-devel+git" || fail "base-devel"
+  grep -q "yay.git" "$REC" && pass "ensure_aur_helper clones yay from AUR" || fail "yay clone"
+  grep -q "makepkg -si" "$REC" && pass "ensure_aur_helper builds yay via makepkg" || fail "makepkg"
+
+  lsmod() { echo "nouveau 1234 0"; }
+  pacman() { case "${1:-}" in -Qq) printf 'nvidia\nnvidia-utils\n' ;; esac; }
+  NVDRIVER_PREV_DRIVER=""; NVDRIVER_PREV_PKGS=""
+  DISTRO_FAMILY=arch
+  nvdriver_record_prev_state
+  [[ "$NVDRIVER_PREV_DRIVER" == "nouveau" ]] && pass "record_prev_state detects nouveau" || fail "nouveau detect"
+  [[ "$NVDRIVER_PREV_PKGS" == *"nvidia-utils"* ]] && pass "record_prev_state lists stock packages" || fail "pkgs list"
+  lsmod() { echo ""; }
+  nvdriver_record_prev_state
+  [[ "$NVDRIVER_PREV_DRIVER" == "none" ]] && pass "record_prev_state detects no loaded driver" || fail "none detect"
+
+  rpm() {
+    if [[ "${1:-}" == "-qa" && "${2:-}" == "--qf" ]]; then printf '%s\n' 'kmod-nvidia-open'; else printf '%s\n' 'kmod-nvidia-open-6.8.9-300.fc40.x86_64'; fi
+  }
+  DISTRO_FAMILY=fedora
+  NVDRIVER_PREV_PKGS=""
+  nvdriver_record_prev_state
+  [[ "$NVDRIVER_PREV_PKGS" == "kmod-nvidia-open " ]] && pass "record_prev_state records bare rpm package names" || fail "rpm bare names"
+
+  : > "$REC"
+  pkg_available() { [[ "${2:-}" == "nvidia" ]]; }
+  pkg_install() { echo "pkg_install:$*" >> "$REC"; return 0; }
+  out="$(nvdriver_reinstall_pkgs "nvidia foo-pkg" 2>&1)"
+  grep -q "pkg_install:nvidia" "$REC" && pass "reinstall_pkgs installs available packages" || fail "reinstall available"
+  assert_contains "$out" "foo-pkg" "reinstall_pkgs warns about unavailable packages"
+
+  NVDRIVER_PREV_PKGS="nvidia nvidia-utils"
+  NVDRIVER_PREV_DRIVER="nvidia"
+  hint="$(nvdriver_fail_hint 2>&1)"
+  assert_contains "$hint" "nvidia nvidia-utils" "fail_hint lists recorded packages"
+  assert_contains "$hint" "modprobe nvidia" "fail_hint mentions previous driver"
+)
+
+# 27. Linux-core system-wide step round-trips (kernel params, sysctl, services)
+(
+  # vm_overcommit: wiring through the sysctl writer helpers
+  REC="${TMP_DIR}/rec_vmoc"; : > "$REC"
+  IS_MACOS=false
+  write_sysctl_with_prev() { echo "write:$*" >> "$REC"; }
+  restore_sysctl_prev() { echo "restore:$*" >> "$REC"; }
+  apply_vm_overcommit
+  assert_contains "$(cat "$REC")" "write:/etc/sysctl.d/99-strata-overcommit.conf vm.overcommit_memory=1" "apply_vm_overcommit writes overcommit conf"
+  revert_vm_overcommit
+  assert_contains "$(cat "$REC")" "restore:/etc/sysctl.d/99-strata-overcommit.conf" "revert_vm_overcommit restores previous value"
+  note_vm_overcommit | grep -q '\[OPT\]' && pass "note_vm_overcommit emits [OPT]" || fail "note_vm_overcommit [OPT]"
+)
+
+(
+  # net_tuning: sysctl wiring (bbr branch is host-dependent; base opts always asserted)
+  REC="${TMP_DIR}/rec_net"; : > "$REC"
+  IS_MACOS=false
+  write_sysctl_with_prev() { echo "write:$*" >> "$REC"; }
+  restore_sysctl_prev() { echo "restore:$*" >> "$REC"; }
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  apply_net_tuning
+  net_rec="$(cat "$REC")"
+  assert_contains "$net_rec" "net.core.somaxconn=4096" "apply_net_tuning raises somaxconn"
+  assert_contains "$net_rec" "net.ipv4.tcp_fastopen=3" "apply_net_tuning enables TCP Fast Open"
+  assert_contains "$net_rec" "net.ipv4.tcp_slow_start_after_idle=0" "apply_net_tuning disables slow-start-after-idle"
+  : > "$REC"
+  revert_net_tuning
+  assert_contains "$(cat "$REC")" "restore:/etc/sysctl.d/99-strata-net.conf" "revert_net_tuning restores previous values"
+)
+
+(
+  # nvme_tuning: udev rule + live queue tuning via recorded root commands
+  REC="${TMP_DIR}/rec_nvme"; : > "$REC"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  apply_nvme_tuning
+  nv_rec="$(cat "$REC")"
+  assert_contains "$nv_rec" "/etc/udev/rules.d/60-strata-nvme.rules" "apply_nvme_tuning installs udev rule"
+  assert_contains "$nv_rec" "udevadm control --reload" "apply_nvme_tuning reloads udev"
+  assert_contains "$nv_rec" "echo none" "apply_nvme_tuning sets scheduler none live"
+  assert_contains "$nv_rec" "4096" "apply_nvme_tuning sets 4 MiB read-ahead live"
+  : > "$REC"
+  revert_nvme_tuning
+  rev_rec="$(cat "$REC")"
+  assert_contains "$rev_rec" "rm -f /etc/udev/rules.d/60-strata-nvme.rules" "revert_nvme_tuning removes udev rule"
+  assert_contains "$rev_rec" "echo 128" "revert_nvme_tuning restores read-ahead"
+)
+
+(
+  # irq_balance: service enable/disable wiring (binary presence is host-dependent; converges)
+  REC="${TMP_DIR}/rec_irq"; : > "$REC"
+  HAS_SYSTEMD=false
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  IRQ_ENABLED=0; IRQ_ACTIVE=0
+  unit_enabled() { [[ "$IRQ_ENABLED" == 1 ]]; }
+  unit_active() { [[ "$IRQ_ACTIVE" == 1 ]]; }
+  status_irq_balance && fail "status_irq_balance false when disabled" || pass "status_irq_balance false when disabled"
+  IRQ_ENABLED=1; IRQ_ACTIVE=1
+  status_irq_balance && pass "status_irq_balance true when enabled+active" || fail "status_irq_balance true"
+  apply_irq_balance
+  assert_contains "$(cat "$REC")" "service_ctl:enable-now:irqbalance.service" "apply_irq_balance enables irqbalance"
+  : > "$REC"
+  revert_irq_balance
+  assert_contains "$(cat "$REC")" "service_ctl:disable-now:irqbalance.service" "revert_irq_balance disables irqbalance"
+)
+
+(
+  # gpu_groups: usermod/gpasswd wiring + marker bookkeeping
+  REC="${TMP_DIR}/rec_gpu"; : > "$REC"
+  GPU_GROUPS_MARKER="${TMP_DIR}/gpu_groups.added"
+  TARGET_USER="$(id -un)"
+  gpu_missing_groups() { echo "render video"; }
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  apply_gpu_groups
+  g_rec="$(cat "$REC")"
+  assert_contains "$g_rec" "usermod -aG render $TARGET_USER" "apply_gpu_groups adds render group"
+  assert_contains "$g_rec" "usermod -aG video $TARGET_USER" "apply_gpu_groups adds video group"
+  assert_contains "$g_rec" "tee -a $GPU_GROUPS_MARKER" "apply_gpu_groups records added groups"
+  printf 'render\nvideo\n' > "$GPU_GROUPS_MARKER"
+  : > "$REC"
+  revert_gpu_groups
+  r_rec="$(cat "$REC")"
+  assert_contains "$r_rec" "gpasswd -d $TARGET_USER render" "revert_gpu_groups removes render membership"
+  assert_contains "$r_rec" "gpasswd -d $TARGET_USER video" "revert_gpu_groups removes video membership"
+  assert_contains "$r_rec" "rm -f $GPU_GROUPS_MARKER" "revert_gpu_groups removes marker"
+  gpu_missing_groups() { :; }
+  status_gpu_groups && pass "status_gpu_groups true when no missing groups" || fail "status_gpu_groups true"
+)
+
+(
+  # tuned_profile: fake tuned-adm records profile switches; marker round-trip is real
+  REC="${TMP_DIR}/rec_tuned"; : > "$REC"
+  TUNED_MARKER="${TMP_DIR}/tuned.prev"
+  tbin="${TMP_DIR}/tuned_bin"; mkdir -p "$tbin"
+  cat > "${tbin}/tuned-adm" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  active) echo "Current active profile: balanced" ;;
+  list) : ;;
+  profile) shift; echo "profile:\$*" >> "$REC" ;;
+  off) shift; echo "off:\$*" >> "$REC" ;;
+esac
+EOF
+  chmod +x "${tbin}/tuned-adm"
+  PATH="${tbin}:${PATH}"
+  HAS_SYSTEMD=false
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  apply_tuned_profile
+  assert_eq "$(cat "$TUNED_MARKER")" "balanced" "apply_tuned_profile records previous profile"
+  assert_contains "$(cat "$REC")" "service_ctl:enable-now:tuned.service" "apply_tuned_profile enables tuned service"
+  assert_contains "$(cat "$REC")" "profile:throughput-performance" "apply_tuned_profile selects throughput-performance"
+  : > "$REC"
+  revert_tuned_profile
+  assert_contains "$(cat "$REC")" "profile:balanced" "revert_tuned_profile restores previous profile"
+  [[ ! -f "$TUNED_MARKER" ]] && pass "revert_tuned_profile removes marker" || fail "tuned marker removed"
+)
+
+(
+  # numactl_interleave: marker + unit rewrite wiring (run_root recorded; never touches real units)
+  REC="${TMP_DIR}/rec_numa"; : > "$REC"
+  NUMACTL_MARKER="${TMP_DIR}/numactl.enabled"
+  nbin="${TMP_DIR}/numa_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${nbin}/numactl"
+  chmod +x "${nbin}/numactl"
+  PATH="${nbin}:${PATH}"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  apply_numactl_interleave
+  assert_contains "$(cat "$REC")" "tee $NUMACTL_MARKER" "apply_numactl_interleave records marker"
+  printf 'enabled\n' > "$NUMACTL_MARKER"
+  status_numactl_interleave && pass "status_numactl_interleave true with marker+numactl" || fail "numactl status true"
+  : > "$REC"
+  revert_numactl_interleave
+  assert_contains "$(cat "$REC")" "rm -f $NUMACTL_MARKER" "revert_numactl_interleave removes marker"
+)
+
+(
+  # scx_scheduler: both service discovery branches + revert cleanup
+  REC="${TMP_DIR}/rec_scx"; : > "$REC"
+  sbin="${TMP_DIR}/scx_bin"; mkdir -p "$sbin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${sbin}/scx_bpfland"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${sbin}/scxctl"
+  chmod +x "${sbin}/scx_bpfland" "${sbin}/scxctl"
+  PATH="${sbin}:${PATH}"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  install_service() { echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  pkg_available() { return 1; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  service_installed() { return 1; }
+  scx_unit() { return 1; }
+  apply_scx_scheduler
+  assert_contains "$(cat "$REC")" "install:strata-scx.service" "apply_scx_scheduler installs strata-scx service"
+  scx_unit() { echo "scx_loader.service"; }
+  : > "$REC"
+  apply_scx_scheduler
+  s_rec="$(cat "$REC")"
+  assert_contains "$s_rec" "tee /etc/systemd/system/scx_loader.service.d/strata.conf" "apply_scx_scheduler adds scx_loader drop-in"
+  assert_contains "$s_rec" "service_ctl:enable-now:scx_loader.service" "apply_scx_scheduler enables scx_loader"
+  : > "$REC"
+  service_installed() { return 0; }
+  revert_scx_scheduler
+  r_rec="$(cat "$REC")"
+  assert_contains "$r_rec" "remove:strata-scx.service" "revert_scx_scheduler removes strata-scx service"
+  assert_contains "$r_rec" "service_ctl:disable-now:scx_loader.service" "revert_scx_scheduler disables scx unit"
+)
+
+(
+  # headless_target: default-target switch with marker round-trip via stubbed systemctl
+  REC="${TMP_DIR}/rec_headless"; : > "$REC"
+  HEADLESS_MARKER="${TMP_DIR}/headless.prev"
+  HEADLESS_DEFAULT_TARGET="graphical.target"
+  systemctl() {
+    case "$1" in
+      get-default) echo "$HEADLESS_DEFAULT_TARGET" ;;
+      *) echo "systemctl:$*" >> "$REC" ;;
+    esac
+    return 0
+  }
+  unit_enabled() { return 1; }
+  unit_active() { return 1; }
+  unset SSH_CONNECTION SSH_CLIENT SSH_TTY XDG_SESSION_ID XDG_SESSION_TYPE DISPLAY WAYLAND_DISPLAY
+  HAS_SYSTEMD=true
+  apply_headless_target
+  h_rec="$(cat "$REC")"
+  assert_contains "$h_rec" "systemctl:set-default multi-user.target" "apply_headless_target sets multi-user default"
+  assert_contains "$h_rec" "systemctl:isolate multi-user.target" "apply_headless_target isolates immediately"
+  assert_eq "$(cat "$HEADLESS_MARKER")" "graphical.target" "apply_headless_target records previous target"
+  HEADLESS_DEFAULT_TARGET="multi-user.target"
+  status_headless_target && pass "status_headless_target true at multi-user" || fail "headless status true"
+  HEADLESS_DEFAULT_TARGET="graphical.target"
+  : > "$REC"
+  revert_headless_target
+  assert_contains "$(cat "$REC")" "systemctl:set-default graphical.target" "revert_headless_target restores graphical target"
+  [[ ! -f "$HEADLESS_MARKER" ]] && pass "revert_headless_target removes marker" || fail "headless marker removed"
+)
+
+(
+  # cstate_limit: real install/remove_service against STRATA_RC_DIR
+  HAS_SYSTEMD=false HAS_LAUNCHD=false IS_UNRAID=false IS_SYNOLOGY=false CHECK_ONLY=false
+  STRATA_RC_DIR="${TMP_DIR}/cstate_rc"; mkdir -p "$STRATA_RC_DIR"
+  unit_enabled() { return 0; }
+  apply_cstate_limit
+  [[ -f "${STRATA_RC_DIR}/rc.strata.strata-cstate-limit" ]] && pass "apply_cstate_limit installs service" || fail "cstate service installed"
+  assert_contains "$(cat "${STRATA_RC_DIR}/rc.strata.strata-cstate-limit")" "cpuidle" "cstate service touches cpuidle states"
+  status_cstate_limit && pass "status_cstate_limit true after apply" || fail "cstate status after apply"
+  revert_cstate_limit
+  [[ ! -f "${STRATA_RC_DIR}/rc.strata.strata-cstate-limit" ]] && pass "revert_cstate_limit removes service" || fail "cstate service removed"
+  status_cstate_limit && fail "status_cstate_limit should be false after revert" || pass "cstate status false after revert"
+)
+
+(
+  # Kernel-param steps: real add/remove_kernel_param against STRATA_BOOT_ROOT
+  BR="${TMP_DIR}/boot_kp"; mkdir -p "${BR}/proc" "${BR}/etc/kernel"
+  : > "${BR}/proc/cmdline"; : > "${BR}/etc/kernel/cmdline"
+  STRATA_BOOT_ROOT="$BR"; DISTRO_FAMILY="arch"; IS_OSTREE=false; IS_NIXOS=false
+  apply_iommu_pt
+  assert_contains "$(cat "${BR}/etc/kernel/cmdline")" "iommu=pt" "apply_iommu_pt adds iommu=pt"
+  status_iommu_pt && pass "status_iommu_pt true after apply" || fail "iommu status"
+  revert_iommu_pt
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "iommu=pt" "revert_iommu_pt removes iommu=pt"
+  status_iommu_pt && fail "status_iommu_pt should be false after revert" || pass "iommu status false after revert"
+
+  : > "${BR}/etc/kernel/cmdline"
+  RAM_GB=32
+  apply_hugepages_1g
+  kp="$(cat "${BR}/etc/kernel/cmdline")"
+  assert_contains "$kp" "default_hugepagesz=1G" "apply_hugepages_1g sets 1G hugepage size"
+  assert_contains "$kp" "hugepages=8" "apply_hugepages_1g reserves RAM_GB/4 pages"
+  status_hugepages_1g && pass "status_hugepages_1g true after apply" || fail "hugepages status"
+  revert_hugepages_1g
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "hugepages" "revert_hugepages_1g removes hugepage params"
+
+  : > "${BR}/etc/kernel/cmdline"
+  apply_kernel_init_on_alloc_off
+  kp="$(cat "${BR}/etc/kernel/cmdline")"
+  assert_contains "$kp" "init_on_alloc=0" "apply_kernel_init_on_alloc_off adds init_on_alloc=0"
+  assert_contains "$kp" "init_on_free=0" "apply_kernel_init_on_alloc_off adds init_on_free=0"
+  status_kernel_init_on_alloc_off && pass "status_kernel_init_on_alloc_off true" || fail "init_on_alloc status"
+  revert_kernel_init_on_alloc_off
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "init_on_alloc=0" "revert_kernel_init_on_alloc_off removes params"
+
+  : > "${BR}/etc/kernel/cmdline"
+  sysctl() { echo "sysctl:$*" >> "$REC"; return 0; }
+  REC="${TMP_DIR}/rec_splitlock"; : > "$REC"
+  write_sysctl_with_prev() { echo "write:$*" >> "$REC"; }
+  restore_sysctl_prev() { echo "restore:$*" >> "$REC"; }
+  apply_kernel_split_lock_off
+  assert_contains "$(cat "$REC")" "write:/etc/sysctl.d/99-strata-split-lock.conf kernel.split_lock_mitigate=0" "apply_kernel_split_lock_off writes runtime sysctl"
+  assert_contains "$(cat "${BR}/etc/kernel/cmdline")" "split_lock_detect=off" "apply_kernel_split_lock_off adds boot param"
+  status_kernel_split_lock_off && pass "status_kernel_split_lock_off true after apply" || fail "split_lock status"
+  : > "$REC"
+  revert_kernel_split_lock_off
+  assert_contains "$(cat "$REC")" "restore:/etc/sysctl.d/99-strata-split-lock.conf" "revert_kernel_split_lock_off restores previous value"
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "split_lock_detect=off" "revert_kernel_split_lock_off removes boot param"
+)
+
+# 28. NVIDIA step round-trips (fake nvidia-smi on PATH)
+(
+  # nvidia_ecc
+  smi_log="${TMP_DIR}/smi_ecc.log"; : > "$smi_log"
+  nbin="${TMP_DIR}/nvecc_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$smi_log" > "${nbin}/nvidia-smi"
+  chmod +x "${nbin}/nvidia-smi"
+  PATH="${nbin}:${PATH}"
+  HAS_NVIDIA=true NVIDIA_ECC_INDICES=(0) NVIDIA_ECC_PEND="Enabled" NVIDIA_ECC_CUR="Enabled"
+  refresh_nvidia_ecc() { :; }
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+  status_nvidia_ecc && fail "status_nvidia_ecc false while ECC enabled" || pass "status_nvidia_ecc false while enabled"
+  rc=0; apply_nvidia_ecc >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_nvidia_ecc succeeds"
+  assert_contains "$(cat "$smi_log")" "-i 0 -e 0" "apply_nvidia_ecc disables ECC on GPU 0"
+  [[ "$REBOOT_REQUIRED" == true && "$REBOOT_PROMPT_PENDING" == true ]] && pass "apply_nvidia_ecc flags reboot" || fail "ecc reboot flags"
+  NVIDIA_ECC_PEND="Disabled"
+  status_nvidia_ecc && pass "status_nvidia_ecc true when pending Disabled" || fail "ecc status true"
+  rc=0; revert_nvidia_ecc >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "revert_nvidia_ecc succeeds"
+  assert_contains "$(tail -1 "$smi_log")" "-i 0 -e 1" "revert_nvidia_ecc re-enables ECC"
+  applicable_nvidia_ecc && pass "applicable_nvidia_ecc with ECC indices" || fail "ecc applicable"
+  NVIDIA_ECC_INDICES=()
+  applicable_nvidia_ecc && fail "applicable_nvidia_ecc false without indices" || pass "ecc applicable false without indices"
+)
+
+(
+  # nvidia_compute_mode
+  smi_log="${TMP_DIR}/smi_cm.log"; : > "$smi_log"
+  nbin="${TMP_DIR}/nvcm_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$smi_log" > "${nbin}/nvidia-smi"
+  chmod +x "${nbin}/nvidia-smi"
+  PATH="${nbin}:${PATH}"
+  HAS_NVIDIA=true
+  NVIDIA_GPU_INDICES=(0) NVIDIA_GPU_COMPUTE_MODE=(Exclusive_Process) NVIDIA_GPU_NAMES=("Fake Tesla")
+  NVIDIA_COMPUTE_MODE_NON_DEFAULT=true
+  NVIDIA_COMPUTE_PREV_MARKER="${TMP_DIR}/nvcm.prev"
+  refresh_nvidia_compute_mode() { NVIDIA_COMPUTE_MODE_NON_DEFAULT=false; }
+  rc=0; apply_nvidia_compute_mode >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_nvidia_compute_mode succeeds"
+  assert_contains "$(cat "$smi_log")" "-i 0 -c 0" "apply_nvidia_compute_mode sets Default mode"
+  assert_eq "$(cat "$NVIDIA_COMPUTE_PREV_MARKER")" "0:3" "apply records Exclusive_Process (3) as previous mode"
+  applicable_nvidia_compute_mode && pass "applicable_nvidia_compute_mode via marker" || fail "cm applicable"
+  rc=0; revert_nvidia_compute_mode >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "revert_nvidia_compute_mode succeeds"
+  assert_contains "$(tail -1 "$smi_log")" "-i 0 -c 3" "revert restores Exclusive_Process mode"
+  [[ ! -f "$NVIDIA_COMPUTE_PREV_MARKER" ]] && pass "revert removes compute-mode marker" || fail "cm marker removed"
+  applicable_nvidia_compute_mode && fail "applicable false after revert" || pass "cm applicable false after revert"
+)
+
+(
+  # nvidia_mig_disable
+  smi_log="${TMP_DIR}/smi_mig.log"; : > "$smi_log"
+  nbin="${TMP_DIR}/nvmig_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$smi_log" > "${nbin}/nvidia-smi"
+  chmod +x "${nbin}/nvidia-smi"
+  PATH="${nbin}:${PATH}"
+  HAS_NVIDIA=true
+  NVIDIA_MIG_INDICES=(0) NVIDIA_GPU_MIG_CUR=(Enabled) NVIDIA_GPU_MIG_PEND=(Enabled)
+  NVIDIA_MIG_ANY_ENABLED=true NVIDIA_MIG_ANY_PEND_ENABLED=true
+  NVIDIA_MIG_PREV_MARKER="${TMP_DIR}/nvmig.prev"
+  refresh_nvidia_mig() { :; }
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+  rc=0; apply_nvidia_mig_disable >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_nvidia_mig_disable succeeds"
+  assert_contains "$(cat "$smi_log")" "-i 0 -mig 0" "apply disables MIG on GPU 0"
+  assert_eq "$(cat "$NVIDIA_MIG_PREV_MARKER")" "0" "apply records MIG previous state"
+  [[ "$REBOOT_REQUIRED" == true ]] && pass "apply_nvidia_mig_disable flags reboot" || fail "mig reboot flags"
+  NVIDIA_MIG_ANY_ENABLED=false NVIDIA_MIG_ANY_PEND_ENABLED=false
+  status_nvidia_mig_disable && pass "status_nvidia_mig_disable true when MIG fully disabled" || fail "mig status true"
+  rc=0; revert_nvidia_mig_disable >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "revert_nvidia_mig_disable succeeds"
+  assert_contains "$(cat "$smi_log")" "-i 0 -mig 1" "revert re-enables MIG"
+  [[ ! -f "$NVIDIA_MIG_PREV_MARKER" ]] && pass "revert removes MIG marker" || fail "mig marker removed"
+)
+
+(
+  # nvidia_powerd
+  REC="${TMP_DIR}/rec_powerd"; : > "$REC"
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  unit_enabled() { return 0; }
+  unit_active() { return 0; }
+  HAS_NVIDIA=true HAS_NVIDIA_POWERD=true IS_LAPTOP=true
+  applicable_nvidia_powerd && pass "applicable_nvidia_powerd on laptop" || fail "powerd applicable"
+  status_nvidia_powerd && pass "status_nvidia_powerd true when running" || fail "powerd status"
+  apply_nvidia_powerd
+  assert_contains "$(cat "$REC")" "service_ctl:enable-now:nvidia-powerd.service" "apply_nvidia_powerd enables nvidia-powerd"
+  : > "$REC"
+  revert_nvidia_powerd
+  assert_contains "$(cat "$REC")" "service_ctl:disable-now:nvidia-powerd.service" "revert_nvidia_powerd disables nvidia-powerd"
+  IS_LAPTOP=false NVIDIA_GPU_NAMES=("Tesla P40")
+  applicable_nvidia_powerd && fail "applicable false on desktop datacenter GPU" || pass "powerd applicable false on desktop"
+)
+
+(
+  # nvidia_power_cap
+  REC="${TMP_DIR}/rec_pl"; : > "$REC"
+  smi_log="${TMP_DIR}/smi_pl.log"; : > "$smi_log"
+  nbin="${TMP_DIR}/nvpl_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$smi_log" > "${nbin}/nvidia-smi"
+  chmod +x "${nbin}/nvidia-smi"
+  PATH="${nbin}:${PATH}"
+  HAS_NVIDIA=true HAS_NVIDIA_DATACENTER=true HAS_NVIDIA_PASSIVE=false
+  NVIDIA_GPU_INDICES=(0) NVIDIA_GPU_NAMES=("Fake A100")
+  NVIDIA_GPU_IS_DATACENTER=(true) NVIDIA_GPU_IS_PASSIVE=(false)
+  NVIDIA_GPU_MIN_PL=(60) NVIDIA_GPU_MAX_PL=(250) NVIDIA_GPU_DEF_PL=(250) NVIDIA_GPU_CUR_PL=(250)
+  NVIDIA_GPU_PL_SUPPORTED=(true)
+  NVIDIA_POWER_CAP_MARKER="${TMP_DIR}/nvpl.conf"
+  refresh_nvidia_power_limits() { :; }
+  service_installed() { return 1; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  unit_enabled() { return 0; }
+  install_service() { cat > "${TMP_DIR}/unit_pl"; echo "install:$1" >> "$REC"; return 0; }
+  applicable_nvidia_power_cap && pass "applicable_nvidia_power_cap on cappable datacenter GPU" || fail "pl applicable"
+  rc=0; out="$(apply_nvidia_power_cap <<< "175" 2>&1)" || rc=$?
+  assert_eq "$rc" "0" "apply_nvidia_power_cap accepts 175W"
+  assert_eq "$(cat "$NVIDIA_POWER_CAP_MARKER")" "0:175:250" "power-cap marker records idx:cap:default"
+  assert_contains "$(cat "$smi_log")" "-i 0 -pl 175" "apply sets 175W via nvidia-smi"
+  assert_contains "$(cat "${TMP_DIR}/unit_pl")" "-pl 175" "power-cap service applies cap at boot"
+  assert_contains "$(cat "${TMP_DIR}/unit_pl")" "-pl 250" "power-cap service restores default on stop"
+  rc=0; out="$(apply_nvidia_power_cap <<< "abc" 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "apply_nvidia_power_cap rejects non-integer wattage"
+  rc=0; out="$(apply_nvidia_power_cap <<< "300" 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "apply_nvidia_power_cap rejects out-of-range wattage"
+  service_installed() { return 0; }
+  status_nvidia_power_cap && pass "status_nvidia_power_cap true when service installed+enabled" || fail "pl status true"
+  : > "$REC"; : > "$smi_log"
+  revert_nvidia_power_cap
+  assert_contains "$(cat "$REC")" "remove:strata-nvidia-power-cap.service" "revert removes power-cap service"
+  assert_contains "$(cat "$smi_log")" "-i 0 -pl 250" "revert restores default power limit"
+  [[ ! -f "$NVIDIA_POWER_CAP_MARKER" ]] && pass "revert removes power-cap marker" || fail "pl marker removed"
+)
+
+(
+  # nvidia_sm70_table
+  REC="${TMP_DIR}/rec_sm70"; : > "$REC"
+  NVIDIA_SM70_MARKER="${TMP_DIR}/nvsm70.enabled"
+  HAS_SYSTEMD=false
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  printf '1\n' > "$NVIDIA_SM70_MARKER"
+  status_nvidia_sm70_table && pass "status_nvidia_sm70_table true with marker" || fail "sm70 status true"
+  : > "$REC"
+  apply_nvidia_sm70_table
+  s_rec="$(cat "$REC")"
+  assert_contains "$s_rec" "tee $NVIDIA_SM70_MARKER" "apply_nvidia_sm70_table writes marker"
+  assert_contains "$s_rec" "tee /etc/profile.d/strata-sm70.sh" "apply_nvidia_sm70_table writes profile.d hook"
+  : > "$REC"
+  revert_nvidia_sm70_table
+  assert_contains "$(cat "$REC")" "rm -f $NVIDIA_SM70_MARKER /etc/profile.d/strata-sm70.sh" "revert removes sm70 files"
+)
+
+(
+  # nvidia_pstate: status + revert wiring + Volta target-index helper
+  # (apply builds/installs a daemon — host-bound, not unit-testable here)
+  REC="${TMP_DIR}/rec_pstate"; : > "$REC"
+  NVIDIA_PSTATE_MARKER="${TMP_DIR}/nvpstate.mode"
+  service_installed() { return 1; }
+  unit_enabled() { return 0; }
+  unit_active() { return 0; }
+  status_nvidia_pstate && fail "status_nvidia_pstate false without services" || pass "pstate status false"
+  NVIDIA_GPU_INDICES=(0) NVIDIA_GPU_IS_DATACENTER=(true) NVIDIA_GPU_COMPUTE_CAP=(7.0) NVIDIA_GPU_NAMES=("Tesla V100")
+  assert_eq "$(nvidia_pstate_target_indices)" "0" "nvidia_pstate_target_indices targets Volta datacenter GPU"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  printf 'daemon\n' > "$NVIDIA_PSTATE_MARKER"
+  revert_nvidia_pstate
+  assert_contains "$(cat "$REC")" "rm -f /usr/local/libexec/strata-nvidia-pstated.py $NVIDIA_PSTATE_MARKER" "revert_nvidia_pstate removes daemon files"
+)
+
+(
+  # nvidia_fabricmanager
+  REC="${TMP_DIR}/rec_fabric"; : > "$REC"
+  FAB_UNIT_EXISTS=1
+  unit_exists() { return "$FAB_UNIT_EXISTS"; }
+  nvidia_fabricmanager_pkg() { echo "nvidia-fabricmanager"; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  refresh_unit_files_cache() { :; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  HAS_NVIDIA=true HAS_NVIDIA_NVSWITCH=true
+  applicable_nvidia_fabricmanager && pass "applicable_nvidia_fabricmanager via package" || fail "fabric applicable"
+  rc=0; out="$(apply_nvidia_fabricmanager 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "apply_nvidia_fabricmanager fails cleanly when unit never appears"
+  assert_contains "$out" "nvidia-fabricmanager" "apply reports missing fabricmanager unit"
+  assert_contains "$(cat "$REC")" "prompt:repo nvidia-fabricmanager" "apply requests fabricmanager package"
+  FAB_UNIT_EXISTS=0
+  : > "$REC"
+  apply_nvidia_fabricmanager
+  assert_contains "$(cat "$REC")" "service_ctl:enable-now:nvidia-fabricmanager.service" "apply enables fabricmanager once unit exists"
+  : > "$REC"
+  revert_nvidia_fabricmanager
+  assert_contains "$(cat "$REC")" "service_ctl:disable-now:nvidia-fabricmanager.service" "revert disables fabricmanager"
+)
+
+(
+  # nvidia_persistenced: real install/remove against STRATA_RC_DIR (non-systemd branch)
+  HAS_SYSTEMD=false HAS_LAUNCHD=false IS_UNRAID=false IS_SYNOLOGY=false CHECK_ONLY=false
+  STRATA_RC_DIR="${TMP_DIR}/npd_rc"; mkdir -p "$STRATA_RC_DIR"
+  smi_log="${TMP_DIR}/smi_npd.log"; : > "$smi_log"
+  nbin="${TMP_DIR}/nvpd_bin"; mkdir -p "$nbin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$smi_log" > "${nbin}/nvidia-smi"
+  chmod +x "${nbin}/nvidia-smi"
+  PATH="${nbin}:${PATH}"
+  unit_exists() { return 1; }
+  HAS_NVIDIA=true
+  status_nvidia_persistenced && fail "status false before apply" || pass "persistenced status false pre-apply"
+  rc=0; apply_nvidia_persistenced >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_nvidia_persistenced succeeds"
+  [[ -f "${STRATA_RC_DIR}/rc.strata.strata-nvidia-persistenced" ]] && pass "apply installs strata persistence service" || fail "npd service installed"
+  assert_contains "$(cat "${STRATA_RC_DIR}/rc.strata.strata-nvidia-persistenced")" "-pm 1" "persistence service enables -pm 1"
+  status_nvidia_persistenced && pass "status true after apply (strata service path)" || fail "npd status after apply"
+  rc=0; revert_nvidia_persistenced >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "revert_nvidia_persistenced succeeds"
+  [[ ! -f "${STRATA_RC_DIR}/rc.strata.strata-nvidia-persistenced" ]] && pass "revert removes strata persistence service" || fail "npd service removed"
+  assert_contains "$(cat "$smi_log")" "-pm 0" "revert turns persistence mode off"
+)
+
+# 29. AMD step round-trips (fake/rocmd layers, fake drm sysfs, STRATA_BOOT_ROOT)
+(
+  # amd_vulkan_radv
+  REC="${TMP_DIR}/rec_radv"; : > "$REC"
+  AMD_RADV_MARKER="${TMP_DIR}/strata-amd-radv.enabled"
+  DISTRO_FAMILY="arch" HAS_AMD=true
+  pkg_available() { return 0; }
+  pkg_installed() { return 0; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  applicable_amd_vulkan_radv && pass "applicable_amd_vulkan_radv with repo packages" || fail "radv applicable"
+  apply_amd_vulkan_radv
+  r_rec="$(cat "$REC")"
+  assert_contains "$r_rec" "prompt:repo vulkan-radeon vulkan-icd-loader" "apply installs Mesa RADV packages"
+  assert_contains "$r_rec" "tee $AMD_RADV_MARKER" "apply records radv marker"
+  printf '1\n' > "$AMD_RADV_MARKER"
+  status_amd_vulkan_radv && pass "status_amd_vulkan_radv true with marker + packages" || fail "radv status true"
+  pkg_installed() { return 1; }
+  status_amd_vulkan_radv && fail "status false when packages removed" || pass "radv status false without packages"
+  : > "$REC"
+  revert_amd_vulkan_radv
+  assert_contains "$(cat "$REC")" "rm -f $AMD_RADV_MARKER /etc/profile.d/strata-radv.sh" "revert removes radv override"
+)
+
+(
+  # amd_runpm_disable: real kernel-param round-trip
+  BR="${TMP_DIR}/boot_runpm"; mkdir -p "${BR}/proc" "${BR}/etc/kernel"
+  : > "${BR}/proc/cmdline"; : > "${BR}/etc/kernel/cmdline"
+  STRATA_BOOT_ROOT="$BR"; DISTRO_FAMILY="arch"; IS_OSTREE=false; IS_NIXOS=false
+  HAS_AMD=true HAS_AMD_NON_INSTINCT=true
+  applicable_amd_runpm_disable && pass "applicable_amd_runpm_disable on discrete AMD" || fail "runpm applicable"
+  apply_amd_runpm_disable
+  assert_contains "$(cat "${BR}/etc/kernel/cmdline")" "amdgpu.runpm=0" "apply adds amdgpu.runpm=0"
+  status_amd_runpm_disable && pass "status_amd_runpm_disable true after apply" || fail "runpm status"
+  revert_amd_runpm_disable
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "amdgpu.runpm=0" "revert removes runpm param"
+)
+
+(
+  # amd_apu_memory: fake GTT sysfs + stubbed page math + real kernel-param round-trip
+  BR="${TMP_DIR}/boot_apu"; mkdir -p "${BR}/proc" "${BR}/etc/kernel"
+  : > "${BR}/proc/cmdline"; : > "${BR}/etc/kernel/cmdline"
+  STRATA_BOOT_ROOT="$BR"; DISTRO_FAMILY="arch"; IS_OSTREE=false; IS_NIXOS=false
+  drm="${TMP_DIR}/drm_apu"; mkdir -p "${drm}/card0/device"
+  echo 12345 > "${drm}/card0/device/mem_info_gtt_total"
+  STRATA_DRM_DIR="$drm"
+  amd_apu_gtt_pages() { echo 2097152; }
+  HAS_AMD=true HAS_AMD_APU=true
+  applicable_amd_apu_memory && pass "applicable_amd_apu_memory with GTT sysfs" || fail "apu applicable"
+  apply_amd_apu_memory
+  kp="$(cat "${BR}/etc/kernel/cmdline")"
+  assert_contains "$kp" "ttm.pages_limit=2097152" "apply raises ttm.pages_limit"
+  assert_contains "$kp" "ttm.page_pool_size=2097152" "apply raises ttm.page_pool_size"
+  status_amd_apu_memory && pass "status_amd_apu_memory true after apply" || fail "apu status"
+  revert_amd_apu_memory
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "ttm.pages_limit" "revert removes ttm params"
+)
+
+(
+  # amd_cwsr_disable: gfx stub + real kernel-param round-trip
+  BR="${TMP_DIR}/boot_cwsr"; mkdir -p "${BR}/proc" "${BR}/etc/kernel"
+  : > "${BR}/proc/cmdline"; : > "${BR}/etc/kernel/cmdline"
+  STRATA_BOOT_ROOT="$BR"; DISTRO_FAMILY="arch"; IS_OSTREE=false; IS_NIXOS=false
+  amd_has_gfx() { [[ "$1" == "gfx1103" ]]; }
+  HAS_AMD=true
+  applicable_amd_cwsr_disable && pass "applicable_amd_cwsr_disable on gfx1103" || fail "cwsr applicable"
+  apply_amd_cwsr_disable
+  assert_contains "$(cat "${BR}/etc/kernel/cmdline")" "amdgpu.cwsr_enable=0" "apply adds amdgpu.cwsr_enable=0"
+  status_amd_cwsr_disable && pass "status_amd_cwsr_disable true after apply" || fail "cwsr status"
+  revert_amd_cwsr_disable
+  assert_not_contains "$(cat "${BR}/etc/kernel/cmdline")" "amdgpu.cwsr_enable=0" "revert removes cwsr param"
+)
+
+(
+  # ryzenadj_tdp: fake ryzenadj reports limits; wattage validation + service content
+  REC="${TMP_DIR}/rec_ryzen"; : > "$REC"
+  RYZENADJ_MARKER="${TMP_DIR}/ryzenadj.prev"
+  rbin="${TMP_DIR}/ryzen_bin"; mkdir -p "$rbin"
+  cat > "${rbin}/ryzenadj" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  -i) cat <<'INFO'
+APU | STAPM LIMIT | 45000
+APU | PPT LIMIT SLOW | 60000
+APU | PPT LIMIT FAST | 75000
+INFO
+    ;;
+  *) printf '%s\n' "$*" >> "$REC" ;;
+esac
+EOF
+  chmod +x "${rbin}/ryzenadj"
+  PATH="${rbin}:${PATH}"
+  install_service() { cat > "${TMP_DIR}/unit_ryzen"; echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  service_installed() { return 1; }
+  prompt_install_repo_or_aur() { echo "prompt_aur:$*" >> "$REC"; return 0; }
+  rc=0; out="$(apply_ryzenadj_tdp <<< "60" 2>&1)" || rc=$?
+  assert_eq "$rc" "0" "apply_ryzenadj_tdp accepts 60W"
+  assert_eq "$(cat "$RYZENADJ_MARKER")" "45000000 75000000 60000000" "ryzenadj marker stores mW limits"
+  ry_unit="$(cat "${TMP_DIR}/unit_ryzen")"
+  assert_contains "$ry_unit" "--stapm-limit=60000" "service applies STAPM limit"
+  assert_contains "$ry_unit" "--slow-limit=60000" "service applies slow limit"
+  assert_contains "$ry_unit" "--fast-limit=69000" "service derives fast limit (+15%)"
+  rc=0; out="$(apply_ryzenadj_tdp <<< "abc" 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "apply_ryzenadj_tdp rejects non-integer wattage"
+  rc=0; out="$(apply_ryzenadj_tdp <<< "300" 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "apply_ryzenadj_tdp rejects out-of-range wattage"
+  : > "$REC"
+  revert_ryzenadj_tdp
+  assert_contains "$(cat "$REC")" "remove:strata-ryzenadj.service" "revert removes ryzenadj service"
+  [[ ! -f "$RYZENADJ_MARKER" ]] && pass "revert removes ryzenadj marker" || fail "ryzen marker removed"
+)
+
+(
+  # amd_instinct_partition: fake amd-smi function + fake drm partition sysfs
+  REC="${TMP_DIR}/rec_instinct"; : > "$REC"
+  drm="${TMP_DIR}/drm_instinct"; mkdir -p "${drm}/card0/device"
+  echo SPX > "${drm}/card0/device/current_compute_partition"
+  echo NPS1 > "${drm}/card0/device/current_memory_partition"
+  STRATA_DRM_DIR="$drm"
+  AMD_INSTINCT_PART_MARKER="${TMP_DIR}/instinct.prev"
+  amd-smi() { echo "amd-smi:$*" >> "$REC"; }
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+  rc=0; apply_amd_instinct_partition <<< "2" >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_amd_instinct_partition selects CPX+NPS4"
+  assert_eq "$(cat "$AMD_INSTINCT_PART_MARKER")" "SPX:NPS1" "marker stores original partition modes"
+  assert_contains "$(cat "$REC")" "amd-smi:set --compute-partition CPX" "apply sets CPX via amd-smi"
+  assert_contains "$(cat "$REC")" "amd-smi:set --memory-partition NPS4" "apply sets NPS4 via amd-smi"
+  [[ "$REBOOT_REQUIRED" == true ]] && pass "apply flags reboot on memory partition change" || fail "instinct reboot flags"
+  status_amd_instinct_partition && pass "status true with marker" || fail "instinct status"
+  : > "$REC"
+  revert_amd_instinct_partition
+  assert_contains "$(cat "$REC")" "amd-smi:set --compute-partition SPX" "revert restores SPX"
+  assert_contains "$(cat "$REC")" "amd-smi:set --memory-partition NPS1" "revert restores NPS1"
+  [[ ! -f "$AMD_INSTINCT_PART_MARKER" ]] && pass "revert removes instinct marker" || fail "instinct marker removed"
+)
+
+(
+  # amd_x3d_mode: service install/remove wiring
+  REC="${TMP_DIR}/rec_x3d"; : > "$REC"
+  install_service() { echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  apply_amd_x3d_mode
+  assert_contains "$(cat "$REC")" "install:strata-amd-x3d.service" "apply_amd_x3d_mode installs x3d service"
+  : > "$REC"
+  revert_amd_x3d_mode
+  assert_contains "$(cat "$REC")" "remove:strata-amd-x3d.service" "revert_amd_x3d_mode removes x3d service"
+)
+
+# 30. Intel step round-trips (fake RAPL sysfs, fake services, package wiring)
+(
+  # intel_gpu_perf: real install/remove against STRATA_RC_DIR
+  HAS_SYSTEMD=false HAS_LAUNCHD=false IS_UNRAID=false IS_SYNOLOGY=false CHECK_ONLY=false
+  STRATA_RC_DIR="${TMP_DIR}/igpu_rc"; mkdir -p "$STRATA_RC_DIR"
+  HAS_INTEL_GPU=true
+  apply_intel_gpu_perf
+  [[ -f "${STRATA_RC_DIR}/rc.strata.strata-intel-gpu-perf" ]] && pass "apply_intel_gpu_perf installs service" || fail "igpu service installed"
+  assert_contains "$(cat "${STRATA_RC_DIR}/rc.strata.strata-intel-gpu-perf")" "gt_min_freq_mhz" "intel gpu service raises min frequency"
+  unit_enabled() { return 0; }
+  status_intel_gpu_perf && pass "status_intel_gpu_perf true after apply" || fail "igpu status after apply"
+  revert_intel_gpu_perf
+  [[ ! -f "${STRATA_RC_DIR}/rc.strata.strata-intel-gpu-perf" ]] && pass "revert_intel_gpu_perf removes service" || fail "igpu service removed"
+  status_intel_gpu_perf && fail "status should be false after revert" || pass "igpu status false after revert"
+)
+
+(
+  # intel_rapl: fake RAPL sysfs -> real limit raise + marker + service, full round-trip
+  HAS_SYSTEMD=false HAS_LAUNCHD=false IS_UNRAID=false IS_SYNOLOGY=false CHECK_ONLY=false
+  STRATA_RC_DIR="${TMP_DIR}/rapl_rc"; mkdir -p "$STRATA_RC_DIR"
+  rapl="${TMP_DIR}/rapl0"; mkdir -p "$rapl"
+  echo 100000000 > "$rapl/constraint_0_max_power_uw"
+  echo 50000000 > "$rapl/constraint_0_power_limit_uw"
+  echo 100000000 > "$rapl/constraint_1_max_power_uw"
+  echo 50000000 > "$rapl/constraint_1_power_limit_uw"
+  RAPL_DIR="$rapl"
+  RAPL_MARKER="${TMP_DIR}/rapl.prev"
+  unit_enabled() { return 0; }
+  apply_intel_rapl
+  assert_eq "$(cat "$rapl/constraint_0_power_limit_uw")" "100000000" "apply_intel_rapl raises PL1 to platform max"
+  assert_eq "$(cat "$RAPL_MARKER")" "50000000 50000000" "intel rapl marker stores previous limits"
+  assert_contains "$(cat "${STRATA_RC_DIR}/rc.strata.strata-rapl")" "echo 100000000" "rapl service re-applies max at boot"
+  status_intel_rapl && pass "status_intel_rapl true after apply" || fail "rapl status after apply"
+  revert_intel_rapl
+  assert_eq "$(cat "$rapl/constraint_0_power_limit_uw")" "50000000" "revert_intel_rapl restores previous PL1"
+  [[ ! -f "$RAPL_MARKER" ]] && pass "revert_intel_rapl removes marker" || fail "rapl marker removed"
+  [[ ! -f "${STRATA_RC_DIR}/rc.strata.strata-rapl" ]] && pass "revert_intel_rapl removes service" || fail "rapl service removed"
+)
+
+(
+  # intel_thermald: service enable/disable wiring
+  REC="${TMP_DIR}/rec_thermald"; : > "$REC"
+  tbin="${TMP_DIR}/therm_bin"; mkdir -p "$tbin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${tbin}/thermald"
+  chmod +x "${tbin}/thermald"
+  PATH="${tbin}:${PATH}"
+  HAS_INTEL_GPU=true
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  unit_enabled() { return 0; }
+  unit_active() { return 0; }
+  status_intel_thermald && pass "status_intel_thermald true when running" || fail "thermald status"
+  apply_intel_thermald
+  assert_contains "$(cat "$REC")" "service_ctl:enable-now:thermald.service" "apply_intel_thermald enables thermald"
+  : > "$REC"
+  revert_intel_thermald
+  assert_contains "$(cat "$REC")" "service_ctl:disable-now:thermald.service" "revert_intel_thermald disables thermald"
+)
+
+(
+  # intel_compute_stack: package wiring per distro
+  REC="${TMP_DIR}/rec_ize"; : > "$REC"
+  DISTRO_FAMILY="arch" HAS_INTEL_GPU=true
+  pkg_available() { return 0; }
+  pkg_installed() { return 0; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  applicable_intel_compute_stack && pass "applicable_intel_compute_stack with repo packages" || fail "ize applicable"
+  apply_intel_compute_stack
+  assert_contains "$(cat "$REC")" "prompt:repo intel-compute-runtime level-zero-loader" "apply installs Level Zero stack"
+  status_intel_compute_stack && pass "status_intel_compute_stack true when packages installed" || fail "ize status"
+  pkg_installed() { return 1; }
+  status_intel_compute_stack && fail "status false when packages missing" || pass "ize status false without packages"
+  revert_intel_compute_stack | grep -q "kept installed" && pass "revert keeps shared compute libraries" || fail "ize revert message"
+)
+
+(
+  # intel_pcore_pinning: drop-in wiring; apply branch depends on host cpu sysfs
+  REC="${TMP_DIR}/rec_pcore"; : > "$REC"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  service_ctl() { echo "service_ctl:$1:${2:-}" >> "$REC"; return 0; }
+  rc=0; out="$(apply_intel_pcore_pinning 2>&1)" || rc=$?
+  if [[ -r /sys/devices/cpu_core/cpus ]]; then
+    assert_eq "$rc" "0" "apply_intel_pcore_pinning writes affinity drop-in"
+    assert_contains "$(cat "$REC")" "10-pcore-affinity.conf" "pcore drop-in written via tee"
+  else
+    assert_eq "$rc" "1" "apply_intel_pcore_pinning fails cleanly without cpu_core sysfs"
+    assert_contains "$out" "P-core list" "apply reports missing P-core list"
+  fi
+  : > "$REC"
+  revert_intel_pcore_pinning
+  assert_contains "$(cat "$REC")" "rm -f /etc/systemd/system/strata.service.d/10-pcore-affinity.conf" "revert removes pcore drop-in"
+  assert_contains "$(cat "$REC")" "service_ctl:daemon-reload" "revert reloads systemd"
+)
+
+# 31. Remaining Linux-mockable steps: prevent_sleep, pcie_acs_disable, acpi profile, MSI cooling
+(
+  # prevent_sleep: Linux systemd mask/unmask wiring (desktop + laptop logind branch)
+  REC="${TMP_DIR}/rec_sleep"; : > "$REC"
+  systemctl() { echo "systemctl:$*" >> "$REC"; return 0; }
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  IS_MACOS=false IS_LAPTOP=false
+  apply_prevent_sleep
+  assert_contains "$(cat "$REC")" "systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target" "apply_prevent_sleep masks sleep targets"
+  : > "$REC"
+  revert_prevent_sleep
+  assert_contains "$(cat "$REC")" "systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target" "revert_prevent_sleep unmasks sleep targets"
+  IS_LAPTOP=true
+  : > "$REC"
+  apply_prevent_sleep
+  s_rec="$(cat "$REC")"
+  assert_contains "$s_rec" "tee /etc/systemd/logind.conf.d/99-strata-nosleep.conf" "apply_prevent_sleep adds lid-close ignore drop-in on laptops"
+  assert_contains "$s_rec" "systemctl reload-or-restart systemd-logind" "apply_prevent_sleep reloads logind"
+)
+
+(
+  # pcie_acs_disable: fake setpci/lspci + service install/remove wiring
+  REC="${TMP_DIR}/rec_acs"; : > "$REC"
+  pbin="${TMP_DIR}/acs_bin"; mkdir -p "$pbin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${pbin}/setpci"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${pbin}/lspci"
+  chmod +x "${pbin}/setpci" "${pbin}/lspci"
+  PATH="${pbin}:${PATH}"
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  install_service() { echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  detect_gpu_topology() { :; }
+  service_installed() { return 1; }
+  unit_enabled() { return 0; }
+  HAS_NVIDIA=false DISCRETE_GPU_COUNT=2
+  rc=0; apply_pcie_acs_disable >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_pcie_acs_disable succeeds"
+  a_rec="$(cat "$REC")"
+  assert_contains "$a_rec" "tee /usr/local/sbin/strata-disable-acs.sh" "apply writes ACS disable script"
+  assert_contains "$a_rec" "install:strata-pcie-acs-disable.service" "apply installs ACS disable service"
+  status_pcie_acs_disable && fail "status false before service installed" || pass "acs status false pre-install"
+  service_installed() { return 0; }
+  status_pcie_acs_disable && pass "status true when service installed+enabled" || fail "acs status true"
+  REBOOT_REQUIRED=false REBOOT_PROMPT_PENDING=false
+  rc=0; revert_pcie_acs_disable >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "revert_pcie_acs_disable succeeds"
+  r_rec="$(cat "$REC")"
+  assert_contains "$r_rec" "remove:strata-pcie-acs-disable.service" "revert removes ACS service"
+  assert_contains "$r_rec" "rm -f /usr/local/sbin/strata-disable-acs.sh" "revert removes ACS script"
+  [[ "$REBOOT_REQUIRED" == true && "$REBOOT_PROMPT_PENDING" == true ]] && pass "revert flags reboot" || fail "acs reboot flags"
+)
+
+(
+  # acpi_platform_profile: service install/remove wiring
+  REC="${TMP_DIR}/rec_acpi"; : > "$REC"
+  install_service() { echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  apply_acpi_platform_profile
+  assert_contains "$(cat "$REC")" "install:strata-acpi-profile.service" "apply installs ACPI platform profile service"
+  : > "$REC"
+  revert_acpi_platform_profile
+  assert_contains "$(cat "$REC")" "remove:strata-acpi-profile.service" "revert removes ACPI profile service"
+)
+
+(
+  # msi_cooling: modprobe conf + Cooler Boost service with prompt-driven setting
+  REC="${TMP_DIR}/rec_msi"; : > "$REC"
+  DISTRO_FAMILY="arch"
+  pkg_installed() { return 0; }
+  prompt_install_deps() { echo "prompt:$*" >> "$REC"; return 0; }
+  run_root() { echo "run_root:$*" >> "$REC"; }
+  install_service() { cat > "${TMP_DIR}/unit_msi"; echo "install:$1" >> "$REC"; return 0; }
+  remove_service() { echo "remove:$1" >> "$REC"; return 0; }
+  rc=0; apply_msi_cooling <<< "y" >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "0" "apply_msi_cooling succeeds"
+  m_rec="$(cat "$REC")"
+  assert_contains "$m_rec" "tee /etc/modprobe.d/strata-ec_sys.conf" "apply writes ec_sys modprobe conf"
+  assert_contains "$m_rec" "modprobe ec_sys write_support=1" "apply loads ec_sys with write support"
+  assert_contains "$m_rec" "install:msi-gaming-cooling.service" "apply installs cooling service"
+  assert_contains "$(cat "${TMP_DIR}/unit_msi")" "echo on > /sys/devices/platform/msi-ec/cooler_boost" "Cooler Boost=y enables turbo fan at boot"
+  : > "$REC"
+  revert_msi_cooling
+  r_rec="$(cat "$REC")"
+  assert_contains "$r_rec" "remove:msi-gaming-cooling.service" "revert removes cooling service"
+  assert_contains "$r_rec" "rm -f /etc/modprobe.d/strata-ec_sys.conf" "revert removes ec_sys conf"
 )
 
 PASS="$(grep -c '^P$' "$RESULTS_FILE" || true)"

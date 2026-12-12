@@ -13,6 +13,7 @@ Once launched, the main index lists `[STATS]` (live system metrics, plus host me
   - `[!]` — Higher idle power, minimal gain (excluded from `[a]` and `[l]`, e.g., CPU Performance governor, deep C-state limit, PCIe ASPM, GPU clock lock, `tuned`)
   - `[OPT]` — Opt-in trade-off (excluded from `[a]` and `[l]`, e.g., Tesla/datacenter thermal power cap, AMD Instinct SPX/CPX partitioning, 1 GiB hugepages RAM reservation, macOS Metal wired memory limit `iogpu.wired_limit_mb`, Strata Metal engine switches)
   - `[EXP]` — Experimental / third-party or hardware-dependent (excluded from `[a]` and `[l]`, e.g., non-Arch `gpu-unlock`, `nvidia-pstated` idle P-state fix, multi-GPU PCIe ACS disable)
+  - `[EXP!]` — Plugin-defined legend entry for the most experimental steps (currently `nvdriver`, the experimental NVIDIA kernel-driver replacement: display output may break, revert restores the recorded stock driver)
   - `[L]` — Laptop-recommended (low idle battery impact; shown on laptops)
 - Press `x` to **revert all recommended optimizations** in one action (with confirmation)
 - Press `u` (when shown) to open the **Update Strata** page, install a pending Strata update, and restart `strata.service` / `com.strata.server`

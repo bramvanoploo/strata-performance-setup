@@ -44,7 +44,15 @@ Every registered tweak **must** define all 6 functions (verified by `tests/test_
 - `apply_<id>()` — Apply the optimization cleanly.
 - `revert_<id>()` — Cleanly revert the optimization and restore prior state.
 
-## 4. Reuse Core Helpers
+## 4. Optional Hooks
+
+- `<id>_managed()` — Return `0` when the setting is managed by the wizard (used by `--check` to note steps already active on the host).
+- `batch_skip_<id>(revert_out_of_scope)` — Return `0` to skip the step during `[a]`/`[l]` batch apply.
+- `note_<id>()` — Echo the Index note-column token (e.g., `[EXP]`); shown instead of `-` when the step has no `[L]` badge.
+- `check_note_<id>()` — Echo an extra note appended in `--check` / `[c]` output.
+- `legend_<id>()` — Echo a legend entry appended to the Index legend after the standard `[!]`/`[OPT]`/`[EXP]`/`[L]` flags (used for plugin-defined badges such as `[EXP!]`).
+
+## 5. Reuse Core Helpers
 
 - **Kernel parameters:** `add_kernel_param`, `remove_kernel_param`, `has_kernel_param`, `kernel_param_value` (handles GRUB, systemd-boot, BLS, rEFInd, elilo, and `/etc/kernel/cmdline`).
 - **Sysctl:** `write_sysctl_with_prev`, `restore_sysctl_prev`.
@@ -52,7 +60,7 @@ Every registered tweak **must** define all 6 functions (verified by `tests/test_
 - **Packages & privileges:** `pkg_available`, `pkg_installed`, `prompt_install_deps`, `run_root`, `run_as_user`.
 - Preserve `set -uo pipefail` safety (guard optional reads with `2>/dev/null || true`).
 
-## 5. Register & Verify
+## 6. Register & Verify
 
 1. Regenerate `plugins/registry.tsv`:
    ```bash

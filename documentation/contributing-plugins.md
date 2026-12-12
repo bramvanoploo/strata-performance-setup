@@ -110,6 +110,8 @@ plugins/
    - `<id>_managed()` — Return `0` if the setting is managed by the wizard.
    - `batch_skip_<id>(revert_out_of_scope)` — Return `0` to skip during `[a]`/`[l]` batch apply.
    - `check_note_<id>()` — Echo an extra note shown in `--check` / `[c]`.
+   - `note_<id>()` — Echo the Index note-column token for the step (e.g., `[EXP]`); shown instead of `-` when the step has no `[L]` badge.
+   - `legend_<id>()` — Echo a legend entry for the Index legend (used for plugin-defined badges such as `[EXP!]`); appended after the standard `[!]`/`[OPT]`/`[EXP]`/`[L]` flags.
 
 ---
 
